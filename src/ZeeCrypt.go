@@ -115,7 +115,7 @@ var updateSigURL string
 // checked against the SHA-256 in the release notes only. Once it's set,
 // every update must also come with a valid ZeeCrypt.exe.sig, which a
 // tampered release (e.g. from a stolen GitHub token) can't produce.
-var releasePublicKey = ""
+var releasePublicKey = "ZP2CdV+Yx1mH6Z5l4GHzudcHKSZjNI9wF6bLmygSaoI="
 
 // releaseSLHDSAKey is the SLH-DSA-SHAKE-192s key that signs releases
 // alongside the Ed25519 key (base64; create it OFFLINE with "go run
