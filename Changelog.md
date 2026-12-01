@@ -1,6 +1,6 @@
 > History prior to the ZeeCrypt fork belongs to the original [Picocrypt](https://github.com/Picocrypt/Picocrypt) project. New entries for ZeeCrypt will be added above this note going forward.
 
-# Unreleased: post-quantum hardening (EXPERIMENTAL, not yet released or reviewed)
+# v3.1.0 (Released 12/02/2026): post-quantum hardening (EXPERIMENTAL, not yet independently reviewed)
 <ul>
 	<li>✓ Added: shared secrets. Two people who have exchanged a secret in person or on a USB stick can mix it into public-key encryption (generate, export, import and remove it per contact). The volume then stays secret even if every public-key algorithm fails. The secret never appears in the volume, and a wrong or missing one fails exactly like a wrong key. It lives in your identity file, so backing that up backs it up.</li>
 	<li>✓ Added: triple-hybrid public keys. "Upgrade keys" adds ML-KEM-1024, FrodoKEM-640 and SLH-DSA keys to your identity, keeping the old ones. Senders use the strongest suite a contact's key supports: X25519 + ML-KEM-1024 + FrodoKEM-640, so an attacker must break three unrelated assumptions. Upgraded public keys are about 20 KB and are shared as <code>.pub</code> files; the short <code>zeecrypt1…</code> key still works for older versions. Adding someone's upgraded key upgrades the matching contact in place.</li>
