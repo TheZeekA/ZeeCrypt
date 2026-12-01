@@ -79,10 +79,7 @@ func v3Recipients(keyfileKey []byte) []volume.Recipient {
 	} else if password != "" || keyfileKey != nil {
 		rs = append(rs, volume.Password{Password: []byte(password), KeyfileKey: keyfileKey})
 	}
-	for _, k := range recipients() {
-		rs = append(rs, k.Recipient())
-	}
-	return rs
+	return append(rs, chosenRecipients()...)
 }
 
 // workV3 returns false if it failed; mainStatus then says why and all
@@ -121,7 +118,7 @@ func workV3(wrapInput func(io.Reader) io.Reader) bool {
 			keyfile, keyfileOrdered = h.Flags.Keyfiles, h.Flags.KeyfilesOrdered
 			volumeHasRecipients, volumeHasPassword, volumeHasFIDO2 = false, false, false
 			for _, s := range h.Stanzas {
-				volumeHasRecipients = volumeHasRecipients || s.Type == volume.StanzaRecipient
+				volumeHasRecipients = volumeHasRecipients || isRecipientStanza(s.Type)
 				volumeHasPassword = volumeHasPassword || s.Type == volume.StanzaPassword
 				volumeHasFIDO2 = volumeHasFIDO2 || s.Type == volume.StanzaFIDO2
 			}

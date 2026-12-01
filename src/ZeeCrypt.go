@@ -117,18 +117,44 @@ var updateSigURL string
 // tampered release (e.g. from a stolen GitHub token) can't produce.
 var releasePublicKey = ""
 
+// releaseSLHDSAKey is the SLH-DSA-SHAKE-192s key that signs releases
+// alongside the Ed25519 key (base64; create it OFFLINE with "go run
+// ./cmd/zeecrypt-sign keygen-slhdsa <file>"). While it's empty, a release
+// needs only the Ed25519 signature. Once it's set, every update must carry a
+// v2 .sig with BOTH signatures valid, and a release with either missing is
+// rejected. It needs releasePublicKey to be set too. The first release that
+// embeds it can only be trusted through Ed25519 alone: that is unavoidable,
+// and the reason to ship it while Ed25519 is still safe. Key custody and
+// rotation: see src/README.md.
+var releaseSLHDSAKey = ""
+
+// signaturesRequired: updates must come with a release signature
+func signaturesRequired() bool {
+	return releasePublicKey != "" || releaseSLHDSAKey != ""
+}
+
 // verifyUpdate checks a downloaded update's signature file against its
 // SHA-256 and the version it was offered as. Always nil while no release
 // key is configured.
 func verifyUpdate(sigFile []byte, version string, sum []byte) error {
-	if releasePublicKey == "" {
+	if !signaturesRequired() {
 		return nil
+	}
+	if releasePublicKey == "" {
+		return errors.New("an SLH-DSA release key needs an Ed25519 release key too")
 	}
 	pub, err := releasesig.ParsePublicKey(releasePublicKey)
 	if err != nil {
 		return err
 	}
-	return releasesig.Verify(pub, sigFile, "ZeeCrypt.exe", version, sum)
+	if releaseSLHDSAKey == "" {
+		return releasesig.Verify(pub, sigFile, "ZeeCrypt.exe", version, sum)
+	}
+	slh, err := releasesig.ParseSLHPublicKey(releaseSLHDSAKey)
+	if err != nil {
+		return err
+	}
+	return releasesig.VerifyV2(pub, slh, sigFile, "ZeeCrypt.exe", version, sum)
 }
 
 var updateError string
@@ -3684,7 +3710,7 @@ func checkForUpdates() {
 			updateError = "Update found, but no download was published for it"
 			return
 		}
-		if releasePublicKey != "" && sigURL == "" {
+		if signaturesRequired() && sigURL == "" {
 			updateError = "Update found, but it isn't signed - download it from GitHub instead"
 			return
 		}
@@ -3783,12 +3809,12 @@ func applyUpdate() {
 
 		// The checksum comes from the same release, so it only catches a
 		// broken download. The signature also catches a tampered release.
-		if releasePublicKey != "" {
+		if signaturesRequired() {
 			var sigFile []byte
 			sigResp, err := client.Get(updateSigURL)
 			if err == nil {
 				if sigResp.StatusCode == http.StatusOK {
-					sigFile, err = io.ReadAll(io.LimitReader(sigResp.Body, 4096))
+					sigFile, err = io.ReadAll(io.LimitReader(sigResp.Body, releasesig.MaxSigFileSize+1))
 				} else {
 					err = errors.New(sigResp.Status)
 				}

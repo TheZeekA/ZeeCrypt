@@ -43,6 +43,17 @@ jobs:
       env:
         CGO_ENABLED: 1
 
+    - name: Primitive known-answer tests and govulncheck
+      run: |
+        cd src
+        go test -short github.com/cloudflare/circl/kem/frodo/... github.com/cloudflare/circl/sign/slhdsa
+        if ($LASTEXITCODE -ne 0) { throw "primitive known-answer tests failed" }
+        go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        if ($LASTEXITCODE -ne 0) { throw "govulncheck found vulnerabilities" }
+      shell: pwsh
+      env:
+        CGO_ENABLED: 1
+
     - name: Add manifest and version info
       run: |
         cd src

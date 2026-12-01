@@ -58,7 +58,13 @@ import (
 )
 
 const (
+	// Version is the format version of volumes that only use the original
+	// v3.0.0 features. v3.0.0 opens these.
 	Version = "v3.00"
+	// VersionExt marks volumes that use anything added after v3.0.0 (stanza
+	// types 4 to 6, hybrid signatures). v3.0.0 refuses them cleanly with
+	// "needs a newer ZeeCrypt" before reading further.
+	VersionExt = "v3.01"
 
 	MiB         = 1 << 20
 	tagSize     = 32
@@ -68,6 +74,7 @@ const (
 	maxComments   = 99999
 	maxBlockSize  = 16 << 20
 	maxStanzas    = 4096
+	maxStanzaBody = 1 << 20 // no stanza type needs more; stops a length field claiming the whole block
 	headerKeySize = 32
 )
 
@@ -80,6 +87,9 @@ var (
 	ErrDamaged         = errors.New("the data is damaged or was modified")
 	ErrCancelled       = errors.New("cancelled")
 	ErrCommentsTooLong = errors.New("comments exceed 99,999 characters")
+	// ErrNeedsNewer: no key opened the volume and it holds a stanza type this
+	// version doesn't know, so a newer ZeeCrypt may open it
+	ErrNeedsNewer = errors.New("this volume uses a newer feature: update ZeeCrypt to open it")
 )
 
 // Flags are the options stored in the header
@@ -89,6 +99,9 @@ type Flags struct {
 	KeyfilesOrdered bool
 	ReedSolomon     bool
 	Signed          bool
+	// HybridSig (with Signed): the signature block holds Ed25519 and SLH-DSA
+	// signatures (flags[4] = 2, needs version v3.01)
+	HybridSig bool
 }
 
 func (f Flags) bytes() []byte {
@@ -98,11 +111,14 @@ func (f Flags) bytes() []byte {
 			b[i] = 1
 		}
 	}
+	if f.Signed && f.HybridSig {
+		b[4] = 2
+	}
 	return b
 }
 
 func flagsFrom(b []byte) Flags {
-	return Flags{b[0] == 1, b[1] == 1, b[2] == 1, b[3] == 1, b[4] == 1}
+	return Flags{b[0] == 1, b[1] == 1, b[2] == 1, b[3] == 1, b[4] >= 1, b[4] == 2}
 }
 
 // Stanza types
@@ -110,7 +126,17 @@ const (
 	StanzaPassword  byte = 1
 	StanzaRecipient byte = 2
 	StanzaFIDO2     byte = 3
+	// Added in v3.01 (see suites.go)
+	StanzaRecipientPSK byte = 4 // X25519 + ML-KEM-768 + pre-shared secret
+	StanzaPQ           byte = 5 // X25519 + ML-KEM-1024 + FrodoKEM-640
+	StanzaPQPSK        byte = 6 // suite 5 + pre-shared secret
 )
+
+// knownStanza reports whether this version understands a stanza type
+func knownStanza(t byte) bool { return t >= StanzaPassword && t <= StanzaPQPSK }
+
+// stanzaNeedsExt reports whether a stanza type needs format v3.01
+func stanzaNeedsExt(t byte) bool { return t > StanzaFIDO2 }
 
 // A Stanza wraps the file key for one way of opening the volume
 type Stanza struct {
@@ -120,6 +146,8 @@ type Stanza struct {
 
 // Header is a parsed v3 header
 type Header struct {
+	// Version is "v3.00" or "v3.01"
+	Version  string
 	Comments string
 	Flags    Flags
 	HKDFSalt []byte
@@ -218,9 +246,9 @@ func randBytes(n int) []byte {
 
 // macInput is the header MAC's message: every header field except the MAC
 // itself, each length-prefixed so field boundaries can't shift
-func buildMACInput(comments string, flags Flags, blockWithoutMAC []byte) []byte {
+func buildMACInput(version, comments string, flags Flags, blockWithoutMAC []byte) []byte {
 	var b bytes.Buffer
-	b.WriteString(Version)
+	b.WriteString(version)
 	binary.Write(&b, binary.BigEndian, uint32(len(comments)))
 	b.WriteString(comments)
 	b.Write(flags.bytes())
@@ -260,7 +288,7 @@ func parseBlock(block []byte) (hkdfSalt []byte, stanzas []Stanza, mac []byte, er
 		t := rest[0]
 		n := binary.BigEndian.Uint32(rest[1:5])
 		rest = rest[5:]
-		if uint64(n) > uint64(len(rest)) {
+		if uint64(n) > uint64(len(rest)) || n > maxStanzaBody {
 			return nil, nil, nil, ErrHeaderDamaged
 		}
 		stanzas = append(stanzas, Stanza{Type: t, Body: rest[:n]})
@@ -274,12 +302,12 @@ func parseBlock(block []byte) (hkdfSalt []byte, stanzas []Stanza, mac []byte, er
 
 // writeHeader writes everything up to the data (and the signature block's
 // placeholder, if signing). It returns the header MAC.
-func writeHeader(w io.Writer, comments string, flags Flags, hkdfSalt []byte, stanzas []Stanza, k keys) ([]byte, error) {
+func writeHeader(w io.Writer, version, comments string, flags Flags, hkdfSalt []byte, stanzas []Stanza, k keys) ([]byte, error) {
 	if len(comments) > maxComments {
 		return nil, ErrCommentsTooLong
 	}
 	var b bytes.Buffer
-	b.Write(rsEncode(rs5, []byte(Version)))
+	b.Write(rsEncode(rs5, []byte(version)))
 	b.Write(rsEncode(rs5, []byte(fmt.Sprintf("%05d", len(comments)))))
 	for i := 0; i < len(comments); i++ {
 		b.Write(rsEncode(rs1, []byte{comments[i]}))
@@ -287,7 +315,7 @@ func writeHeader(w io.Writer, comments string, flags Flags, hkdfSalt []byte, sta
 	b.Write(rsEncode(rs5, flags.bytes()))
 
 	body := encodeBlock(hkdfSalt, stanzas)
-	mac := headerMAC(k, buildMACInput(comments, flags, body))
+	mac := headerMAC(k, buildMACInput(version, comments, flags, body))
 	block := append(body, mac...)
 	if len(block) > maxBlockSize {
 		return nil, errors.New("too many recipients")
@@ -301,7 +329,7 @@ func writeHeader(w io.Writer, comments string, flags Flags, hkdfSalt []byte, sta
 		b.Write(rsEncode(rs32, unit))
 	}
 	if flags.Signed {
-		b.Write(make([]byte, sigBlockEncodedSize))
+		b.Write(make([]byte, sigBlockSize(flags)))
 	}
 	_, err := w.Write(b.Bytes())
 	return mac, err
@@ -354,9 +382,10 @@ func ReadHeader(r io.Reader, force bool) (*Header, error) {
 	if !versionRegex.Match(v) {
 		return nil, ErrNotV3
 	}
-	if string(v) != Version {
+	if string(v) != Version && string(v) != VersionExt {
 		return nil, fmt.Errorf("volume format %s needs a newer ZeeCrypt", v)
 	}
+	h.Version = string(v)
 	cl, err := field(rs5, 15)
 	if err != nil {
 		return nil, err
@@ -374,8 +403,9 @@ func ReadHeader(r io.Reader, force bool) (*Header, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, x := range f {
-		if x > 1 {
+	for i, x := range f {
+		// Only the signature flag has a second value, and only in v3.01
+		if x > 1 && !(i == 4 && x == 2 && h.Version == VersionExt) {
 			return nil, ErrHeaderDamaged
 		}
 	}
@@ -398,13 +428,14 @@ func ReadHeader(r io.Reader, force bool) (*Header, error) {
 	if err != nil {
 		return nil, err
 	}
-	h.macInput = buildMACInput(h.Comments, h.Flags, block[:blockLen-32])
+	h.macInput = buildMACInput(h.Version, h.Comments, h.Flags, block[:blockLen-32])
 	if h.Flags.Signed {
-		raw := make([]byte, sigBlockEncodedSize)
+		n := sigBlockSize(h.Flags)
+		raw := make([]byte, n)
 		if _, err := io.ReadFull(r, raw); err != nil {
 			return nil, ErrTooShort
 		}
-		size += sigBlockEncodedSize
+		size += int64(n)
 		h.sigBlock = raw
 	}
 	h.Size = size
@@ -542,6 +573,7 @@ func Encrypt(w io.Writer, r io.Reader, recipients []Recipient, opts EncryptOptio
 	}
 	flags := opts.Flags
 	flags.Signed = opts.Signer != nil
+	flags.HybridSig = flags.Signed && opts.Signer.hybrid()
 	var ws io.WriteSeeker
 	var start int64
 	if flags.Signed {
@@ -566,7 +598,7 @@ func Encrypt(w io.Writer, r io.Reader, recipients []Recipient, opts EncryptOptio
 		stanzas = append(stanzas, s)
 	}
 	k := deriveKeys(fileKey, hkdfSalt)
-	mac, err := writeHeader(w, opts.Comments, flags, hkdfSalt, stanzas, k)
+	mac, err := writeHeader(w, formatVersion(flags, stanzas), opts.Comments, flags, hkdfSalt, stanzas, k)
 	if err != nil {
 		return err
 	}
@@ -618,7 +650,7 @@ func Encrypt(w io.Writer, r io.Reader, recipients []Recipient, opts EncryptOptio
 	}
 
 	if flags.Signed {
-		block, err := opts.Signer.sign(k, mac, tags.sum(), stanzas)
+		block, err := opts.Signer.sign(k, mac, tags.sum())
 		if err != nil {
 			return err
 		}
@@ -637,6 +669,20 @@ func Encrypt(w io.Writer, r io.Reader, recipients []Recipient, opts EncryptOptio
 		}
 	}
 	return nil
+}
+
+// formatVersion is the lowest format version that can hold these features,
+// so volumes that only use v3.0.0 features stay readable by v3.0.0
+func formatVersion(flags Flags, stanzas []Stanza) string {
+	if flags.HybridSig {
+		return VersionExt
+	}
+	for _, s := range stanzas {
+		if stanzaNeedsExt(s.Type) {
+			return VersionExt
+		}
+	}
+	return Version
 }
 
 // sigBlockOffset is where the signature block starts, relative to the
@@ -674,9 +720,15 @@ type Result struct {
 // Unlock reads the header and finds the file key, without decrypting
 // anything. It returns the header and the keys for decryptData.
 func unlock(r io.Reader, ids []Identity, force bool) (*Header, keys, error) {
+	h, _, k, err := unlockKey(r, ids, force)
+	return h, k, err
+}
+
+// unlockKey is unlock that also returns the file key (for re-wrapping)
+func unlockKey(r io.Reader, ids []Identity, force bool) (*Header, []byte, keys, error) {
 	h, err := ReadHeader(r, force)
 	if err != nil {
-		return nil, keys{}, err
+		return nil, nil, keys{}, err
 	}
 	var fileKey []byte
 	for _, id := range ids {
@@ -686,19 +738,26 @@ func unlock(r io.Reader, ids []Identity, force bool) (*Header, keys, error) {
 			break
 		}
 		if !errors.Is(err, ErrIncorrect) {
-			return h, keys{}, err
+			return h, nil, keys{}, err
 		}
 	}
 	if fileKey == nil {
-		return h, keys{}, ErrIncorrect
+		// Fail closed and say why: a stanza type from a newer version can't
+		// be tried here, so "wrong password" would be misleading
+		for _, s := range h.Stanzas {
+			if !knownStanza(s.Type) {
+				return h, nil, keys{}, ErrNeedsNewer
+			}
+		}
+		return h, nil, keys{}, ErrIncorrect
 	}
 	k := deriveKeys(fileKey, h.HKDFSalt)
 	if subtle.ConstantTimeCompare(headerMAC(k, h.macInput), h.MAC) != 1 {
 		if !force {
-			return h, keys{}, ErrHeaderModified
+			return h, nil, keys{}, ErrHeaderModified
 		}
 	}
-	return h, k, nil
+	return h, fileKey, k, nil
 }
 
 // Decrypt decrypts the v3 volume in r to w. Every chunk is authenticated

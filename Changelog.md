@@ -1,5 +1,19 @@
 > History prior to the ZeeCrypt fork belongs to the original [Picocrypt](https://github.com/Picocrypt/Picocrypt) project. New entries for ZeeCrypt will be added above this note going forward.
 
+# Unreleased: post-quantum hardening (EXPERIMENTAL, not yet released or reviewed)
+<ul>
+	<li>✓ Added: shared secrets. Two people who have exchanged a secret in person or on a USB stick can mix it into public-key encryption (generate, export, import and remove it per contact). The volume then stays secret even if every public-key algorithm fails. The secret never appears in the volume, and a wrong or missing one fails exactly like a wrong key. It lives in your identity file, so backing that up backs it up.</li>
+	<li>✓ Added: triple-hybrid public keys. "Upgrade keys" adds ML-KEM-1024, FrodoKEM-640 and SLH-DSA keys to your identity, keeping the old ones. Senders use the strongest suite a contact's key supports: X25519 + ML-KEM-1024 + FrodoKEM-640, so an attacker must break three unrelated assumptions. Upgraded public keys are about 20 KB and are shared as <code>.pub</code> files; the short <code>zeecrypt1…</code> key still works for older versions. Adding someone's upgraded key upgrades the matching contact in place.</li>
+	<li>✓ Added: hybrid sender signatures. An upgraded identity signs with Ed25519 and SLH-DSA-SHAKE-128s together; a volume counts as signed only if both verify, and no signer name is shown when either fails. Signatures from older versions still verify and are labelled "legacy signature". Signing takes about 0.7 s longer.</li>
+	<li>✓ Added: post-quantum release signatures. Releases can carry an SLH-DSA-SHAKE-192s signature next to the Ed25519 one; once the key is embedded in a build, that build's updater installs a release only if both verify. <code>zeecrypt-sign</code> gained <code>keygen-slhdsa</code>, hybrid <code>sign</code> and <code>verify</code>.</li>
+	<li>✓ Added: re-wrap. Give an existing volume new recipients without re-encrypting its data. It can't protect copies of the old volume that someone already holds, and drops a sender signature (which covers the recipients).</li>
+	<li>✓ Format: volumes that use any of the above are written as format v3.01, which v3.0.0 refuses with "needs a newer ZeeCrypt" before reading further. Volumes that only use v3.0.0 features are still v3.00 and open in v3.0.0. Identity files that haven't been upgraded and have no shared secrets are still written in the v3.0.0 format. Everything v3.0.0 can open still opens.</li>
+	<li>✓ Security: the public-key fingerprint now covers every component key (it used to hash only the Ed25519 key, so swapping the encryption keys left it unchanged). Keys show whether they are legacy or upgraded.</li>
+	<li>✓ Security: a volume that no key opens and that holds a stanza type this version doesn't know now says it needs a newer ZeeCrypt, instead of "wrong password". Stanzas are size-capped when parsed, and identity files carry a format version.</li>
+	<li>✓ Requires Go 1.25 to build (<code>github.com/cloudflare/circl</code> v1.6.5 for FrodoKEM and SLH-DSA).</li>
+	<li>⚠ None of this has been audited. FrodoKEM-640 is security category 1; no maintained Go implementation of FrodoKEM-976/1344, Classic McEliece or HQC at level 3 or 5 was available, so the suite can gain a stronger third KEM later under a new suite ID. See <code>docs/plans/pq-hardening-design.md</code>.</li>
+</ul>
+
 # v3.0.0 (Released 11/13/2026)
 <ul>
 	<li>✓ Added: security keys as a second factor. A volume can require a FIDO2 key (hmac-secret, through Windows' built-in WebAuthn) as well as its password. Needs Windows 11 22H2+ and a key with a PIN.</li>
