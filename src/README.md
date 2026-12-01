@@ -47,3 +47,30 @@ The in-app updater checks each release against an Ed25519 key built into the app
 3. Add the contents of `release.key` as an Actions secret named `ZEECRYPT_SIGNING_KEY` (ideally in an environment that needs manual approval). Then store `release.key` offline; losing it means shipping a new key with a release signed the old way, and anyone holding it can sign updates.
 
 The release workflow then signs `ZeeCrypt.exe` and the MSI (`*.sig` assets) and fails if the secret is missing or doesn't match the public key. Anyone can check a download: `go run ./cmd/zeecrypt-sign verify <public key> <version> ZeeCrypt.exe` (with `ZeeCrypt.exe.sig` next to it).
+
+## Adding the SLH-DSA release key (post-quantum, experimental)
+Releases can carry an SLH-DSA-SHAKE-192s signature next to the Ed25519 one (`releaseSLHDSAKey` in `ZeeCrypt.go`). Once a build embeds that key, its updater installs a release only if **both** signatures verify; a release with either missing, invalid or swapped is rejected. The Ed25519 key above must stay set. Order matters, because builds can only check what they were built to check:
+
+1. **Generate the key offline**, on a machine you trust: `go run ./cmd/zeecrypt-sign keygen-slhdsa release-slhdsa.key`. It prints the public key. The private key never goes in the repository, and should stay out of CI: GitHub Actions never needs it.
+2. **Back it up** offline (two copies, separate places). Losing it strands every user on the last signed version, since no release could carry a valid second signature.
+3. **Transition release.** Put the public key in `releaseSLHDSAKey`, bump `VERSION`, and publish that release signed with Ed25519 only (the normal CI signing, v1 `.sig`): the builds updating to it can't check an SLH-DSA signature yet, so this one release is trusted through Ed25519 alone. That is unavoidable, and the reason to do it while Ed25519 is still safe.
+4. **Every release after that** is signed locally with both keys and its `.sig` files uploaded by hand. With `releaseSLHDSAKey` set the workflow only builds, and publishes a **draft** release (so users never see an unsigned one). Then, locally, with the CI artifacts downloaded next to each other:
+   ```
+   set ZEECRYPT_SIGNING_KEY=<contents of release.key>
+   set ZEECRYPT_SLHDSA_KEY_FILE=release-slhdsa.key
+   go run ./cmd/zeecrypt-sign sign <version> ZeeCrypt.exe ZeeCrypt-Installer.msi
+   go run ./cmd/zeecrypt-sign verify <Ed25519 public key> <version> ZeeCrypt.exe <SLH-DSA public key>
+   gh release upload <version> ZeeCrypt.exe.sig ZeeCrypt-Installer.msi.sig
+   ```
+   then publish the draft. Signing the Ed25519 half locally too keeps both private keys off GitHub; if you'd rather keep Ed25519 in CI, sign v1 in CI and still sign v2 locally, since the v2 file replaces the v1 `.sig`.
+
+**Rotation.** To replace a key (or both), publish a release signed by the *old* keys (both, if the old build embeds both) whose source embeds the *new* public keys. Builds that update to it then trust the new keys. Don't discard the old private keys until nobody is expected to update from a build that embeds only the old ones.
+
+**Verifying by hand.** `go run ./cmd/zeecrypt-sign verify <Ed25519 public key> <version> ZeeCrypt.exe` checks a v1 file; add the SLH-DSA public key as the last argument to require a v2 file with both signatures.
+
+## Tests, speed and heat
+`go test ./...` runs everything; add `-short` to skip the slow SLH-DSA signing tests. The Argon2 tests allocate 1 GiB each. To keep the machine cool, run them at low priority and one package at a time, e.g. on Windows PowerShell: `(Get-Process -Id $PID).PriorityClass='Idle'; $env:GOMAXPROCS=2; go test -p 1 ./...`.
+
+CIRCL's own known-answer tests for FrodoKEM and SLH-DSA (the official vectors for the primitives used here): `go test -short github.com/cloudflare/circl/kem/frodo/... github.com/cloudflare/circl/sign/slhdsa` (run once with `go mod download` first).
+
+Fuzzing (each a few minutes is plenty): `go test -run xxx -fuzz FuzzReadHeader ./volume`, `-fuzz FuzzParseBlock ./volume`, `-fuzz FuzzParsePublicKey ./keys`, `-fuzz FuzzUnmarshalIdentity ./keys`.

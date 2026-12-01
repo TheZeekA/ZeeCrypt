@@ -111,7 +111,7 @@ func TestSignedVolumeStatus(t *testing.T) {
 	// Bob, who doesn't know Alice yet
 	useIdentity(bob, "", "")
 	out, st := decrypt(t, vol, "", nil, nil)
-	mustStatus(t, st, "signed by unknown "+alice.Public().Fingerprint())
+	mustStatus(t, st, "signed by unknown "+alice.Public().SigningFingerprint())
 	if mainStatusColor != YELLOW {
 		t.Fatal("unknown signer not shown as a warning")
 	}
@@ -154,7 +154,10 @@ func TestSignatureStatusMessages(t *testing.T) {
 		{volume.SignatureStatus{}, "Completed", "green"},
 		{volume.SignatureStatus{Signed: true}, "signature is invalid", "yellow"},
 		{volume.SignatureStatus{Signed: true, Valid: true, Key: pub, Name: "you"}, "signed by you", "green"},
-		{volume.SignatureStatus{Signed: true, Valid: true, Key: pub}, "unknown " + alice.Public().Fingerprint(), "yellow"},
+		{volume.SignatureStatus{Signed: true, Valid: true, Key: pub}, "unknown " + alice.Public().SigningFingerprint(), "yellow"},
+		{volume.SignatureStatus{Signed: true, Hybrid: true}, "FAILED", "red"},
+		{volume.SignatureStatus{Signed: true, Hybrid: true, Valid: true, Key: pub, Name: "Ann"}, "signed by Ann", "green"},
+		{volume.SignatureStatus{Signed: true, Valid: true, Key: pub, Name: "Ann"}, "legacy signature", "green"},
 	} {
 		msg, col := signatureStatus(c.s)
 		mustStatus(t, msg, c.want)

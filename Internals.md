@@ -18,6 +18,11 @@ Since v3.0.0, new volumes use format v3 (`src/volume`). Volumes in the older for
 **A random file key.** The data is encrypted under a random 32-byte file key, not directly under the password. The header holds one or more *stanzas*, each of which wraps the file key for one way of opening the volume (the design of [age](https://age-encryption.org)). Decryption tries each stanza until one opens; no key IDs are stored. Stanza types:
 - **Password** (type 1): Argon2id(password) with the same parameters as before (4 passes / 1 GiB / 4 threads, or 8 / 1 GiB / 8 in paranoid mode), combined with the keyfile key if keyfiles are used, through HKDF-SHA3. The file key is wrapped with ChaCha20-Poly1305 under that key. Body: Argon2 salt (16) | wrapped key (48).
 - **Recipient** (type 2): see "Public-Key Recipients" below. **FIDO2** (type 3): see "Hardware Keys" below.
+- **Types 4 to 6** (format v3.01, **experimental**): recipient suites with a pre-shared secret and/or a third KEM, see "Suites added in v3.01".
+
+A stanza type is the suite ID. A reader that knows none of a volume's stanza types, or whose keys open none of them, reports "needs a newer ZeeCrypt" only when it met a type it doesn't know; otherwise the generic "no key opened the volume". Stanza bodies are capped at 1 MiB when parsing (the header block at 16 MiB, 4096 stanzas).
+
+**Format version.** Volumes that only use v3.0.0 features are written as `v3.00`, which v3.0.0 reads. Anything newer (stanza types 4 to 6, hybrid signatures) is written as `v3.01`. A reader accepts exactly `v3.00` and `v3.01` and refuses any other `v3.NN` with "needs a newer ZeeCrypt" before reading further, so v3.0.0 rejects a v3.01 volume without writing output. The version string is covered by the header MAC.
 
 **Keys.** HKDF-SHA3-256 (salt: a random 32-byte value in the header) derives from the file key: the header MAC key, the XChaCha20 key, the Serpent key and the chunk MAC key.
 
@@ -35,13 +40,13 @@ Each chunk's tag is checked **before** it's decrypted or written, so damaged or 
 
 | Encoded size | Decoded size | Description
 | ------------ | ------------ | -----------
-| 15           | 5            | Volume format version, "v3.00"
+| 15           | 5            | Volume format version, "v3.00" or "v3.01"
 | 15           | 5            | Length of comments, zero-padded to 5 bytes
 | 3C           | C            | Comments
-| 15           | 5            | Flags: paranoid, keyfiles, keyfile order, Reed-Solomon, signed
+| 15           | 5            | Flags: paranoid, keyfiles, keyfile order, Reed-Solomon, signed (0 = no, 1 = Ed25519 signature, 2 = Ed25519 + SLH-DSA, v3.01 only; each other flag is 0 or 1)
 | 15           | 5            | Header block length L (big-endian)
 | 3·⌈L/32⌉·32  | L            | Header block, Reed-Solomon encoded in 32-byte units: HKDF salt (32), stanza count (2), stanzas (type 1, length 4, body), header MAC (32)
-| 384          | 128          | Signature block, only if signed (see "Sender Signatures")
+| 384 (1) or 24,096 (2) | 128 or 8,001 (padded to 8,032) | Signature block, only if signed (see "Sender Signatures"); its size is fixed by flags[4]
 |              |              | Data chunks
 
 Deniability works as before: the whole v3 volume is wrapped in a headerless XChaCha20 layer keyed by Argon2id(password).
@@ -50,7 +55,9 @@ Deniability works as before: the whole v3 volume is wrapped in a headerless XCha
 # Public-Key Recipients
 A volume can be encrypted to people's public keys instead of, or as well as, a password. Each person has an *identity*: a file holding their private keys, encrypted with their own password (as a v3 volume, paranoid mode with Reed-Solomon). Their public key, a `zeecrypt1…` string or `.pub` file, is safe to share.
 
-A public key bundles three keys: X25519 and ML-KEM-768 (to encrypt to you) and Ed25519 (to check your signatures). It's encoded as Bech32, so a typo is caught by the checksum. The fingerprint shown in the app is the first 80 bits of SHA-256 of the Ed25519 key, in base32; compare it over another channel (a call, in person) before trusting a key you received.
+A legacy public key bundles three keys: X25519 and ML-KEM-768 (to encrypt to you) and Ed25519 (to check your signatures). It's encoded as Bech32 with HRP `zeecrypt` (X25519 32 | Ed25519 32 | ML-KEM-768 1184), so a typo is caught by the checksum. An *upgraded* key (see "Upgraded identities") uses HRP `zeecryptpq`.
+
+**Fingerprint.** Since v3.1 it is the first 128 bits of `SHA3-256("zeecrypt fingerprint v2 " | label | lp(every component key))` in base32, groups of four, where `lp` prefixes each item with its 4-byte big-endian length. The label is `legacy key` (X25519, Ed25519, ML-KEM-768) or `upgraded key` (those, then ML-KEM-1024, FrodoKEM-640, SLH-DSA), so swapping any component, or presenting a legacy key as an upgraded one, changes it. (v3.0.0 hashed only the Ed25519 key, 80 bits, which left the encryption keys unauthenticated by the fingerprint.) A volume's *signer* is shown by a signing fingerprint over the signing keys alone: the v3.0.0 fingerprint for an Ed25519 signature, `label "signing"` over (Ed25519, SLH-DSA) for a hybrid one. Compare fingerprints over another channel (a call, in person) before trusting a key you received.
 
 **Recipient stanza** (type 2), hybrid so that it stays secure if either X25519 or ML-KEM is broken (X25519 alone would fall to a large quantum computer):
 ```
@@ -61,12 +68,64 @@ wrap key = HKDF-SHA3-256(X25519 shared secret | ML-KEM shared secret,
 ```
 Stanzas don't name their recipient: each recipient tries every stanza. Public-key volumes can't use deniability: its outer layer is opened with the password alone, which recipients don't have.
 
+# Suites added in v3.01
+**Experimental, unaudited.** Stanza types 4 to 6 (format v3.01). Suite 2 is unchanged.
+
+| Type | Suite | Body |
+| ---- | ----- | ---- |
+| 4 | X25519 + ML-KEM-768 + pre-shared secret | ephemeral X25519 key (32) \| ML-KEM-768 ciphertext (1088) \| wrapped file key (48) = 1168 |
+| 5 | X25519 + ML-KEM-1024 + FrodoKEM-640-SHAKE | ephemeral key (32) \| ML-KEM-1024 ciphertext (1568) \| FrodoKEM-640 ciphertext (9720) \| wrapped file key (48) = 11,368 |
+| 6 | Suite 5 + pre-shared secret | same layout as 5 |
+
+**Combiner** (one HKDF-SHA3-256 call; follows the generic "hash everything" KEM combiner rather than a new design, cf. NIST SP 800-227):
+```
+ikm  = lp(shared secrets, in order: X25519, ML-KEM, [FrodoKEM], [pre-shared secret])
+salt = SHA3-256("zeecrypt v3 combiner" | stanza type | lp(ephemeral key, every KEM ciphertext,
+                 recipient X25519 key, recipient ML-KEM key, [recipient FrodoKEM key]))
+info = "zeecrypt v3 suite N: <components>"       (N = 4, 5, 6, exact strings in src/volume/suites.go)
+```
+`lp` prefixes every item with its 4-byte big-endian length. The wrapped file key is ChaCha20-Poly1305 under that 32-byte key with the stanza type as associated data. The suite ID is therefore bound in the salt, the info string and the associated data; relabelling a stanza, swapping a ciphertext or changing a public key yields a different key and the generic "no key opened the volume". Nothing is XORed, and no secret is used without the ciphertexts and public keys it came from.
+
+**Pre-shared secret.** 32 random bytes generated by ZeeCrypt for one contact, an input to the combiner above and never stored in the volume or derivable from it. A reader tries every shared secret it holds (one per contact) against a type 4 or 6 stanza, after one decapsulation. A missing or wrong secret fails exactly like a wrong private key. The secret is exchanged as a file (`zeecryptpsk1…` Bech32 of the 32 bytes, with comment lines), written readable by the current user only.
+
+**Selection.** There is no negotiation: the sender uses suite 5 or 6 if the recipient's key is upgraded, otherwise suite 2 or 4. A pre-shared secret selects the PSK variant.
+
+**Libraries.** X25519, ML-KEM-768/1024 and ChaCha20-Poly1305 from Go's standard library and `golang.org/x/crypto`; FrodoKEM-640-SHAKE and SLH-DSA from Cloudflare's `circl` v1.6.5, pinned in `go.mod`. FrodoKEM-640 is security category 1: no maintained Go implementation of FrodoKEM-976/1344, Classic McEliece or HQC was available at category 3 or 5 when this was written. A stronger third KEM would be a new suite ID.
+
+# Upgraded identities
+An identity is upgraded by generating ML-KEM-1024, FrodoKEM-640 and SLH-DSA-SHAKE-128s key pairs beside the existing keys, which are kept, so old volumes still open and the legacy public key still works for the legacy suites. An **upgraded public key** is Bech32 with HRP `zeecryptpq`, payload: version byte (1) | X25519 (32) | Ed25519 (32) | ML-KEM-768 (1184) | ML-KEM-1024 (1568) | FrodoKEM-640 (9616) | SLH-DSA (32), about 20 KB of text, so it is shared as a `.pub` file; parsing caps the input at 128 KiB and checks the exact decoded length. A newer key version is refused as "made by a newer version".
+
+The **identity file** is a v3 volume (password, paranoid mode, Reed-Solomon) holding text lines:
+```
+# ZeeCrypt identity
+# format: 1 or 2
+# created: …
+# public key: … (format 1) | # fingerprint: … (format 2)
+ZEECRYPT-SECRET-KEY-1…        X25519 (32) | Ed25519 seed (32) | ML-KEM-768 seed (64)
+ZEECRYPT-SECRET-KEY-PQ-1…     (upgraded) ML-KEM-1024 seed (64) | FrodoKEM seed (48) | SLH-DSA private key (64)
+contact: <legacy public key> <name>
+contact2: <public key> <shared secret or -> <name>
+```
+An identity that is not upgraded and has no shared secrets is written as format 1, exactly as v3.0.0 does (it also reads format 1). Anything else is format 2, which v3.0.0 refuses, rather than loading it and dropping the new keys on its next save. A `# format:` above 2 is refused as "made by a newer version"; any other unknown line is "damaged". Loading is capped at 32 MiB. Adding an upgraded key whose legacy parts equal an existing contact's key upgrades that contact in place, keeping its name and shared secret; the reverse (back to a legacy key) is refused.
+
+# Re-wrapping
+Possible because the data is encrypted under a random file key that stanzas merely wrap. `Rewrap` opens the volume with credentials that work, wraps the same file key for the new recipients, writes a new header (same HKDF salt, so every derived key and every data chunk stays valid; new header MAC; the lowest format version that holds the new stanzas) and copies the chunks unchanged. It writes to a temporary file and renames on success, never modifying the original. A sender signature covers the header MAC, which covers every stanza, so it can't survive and is dropped (the result says so). It doesn't check the data chunks (open the volume to do that), can't protect copies of the old volume that someone already holds, and doesn't apply to deniable volumes (no readable header) or split chunks (recombine first).
+
+# Release Signatures
+`ZeeCrypt.exe.sig` (and the MSI's) is human-readable text. **v1** (Ed25519 only): `zeecrypt-release-signature-v1`, `file:`, `version:`, `sha256:` lines, then `signature: <base64>`. **v2**: the same lines under `zeecrypt-release-signature-v2`, then `signature: <base64 Ed25519>` and `slhdsa-signature: <base64 SLH-DSA-SHAKE-192s>` (16,224 bytes, context `zeecrypt release signature`), both over the exact text above them, so both cover the version (rollback protection is unchanged). An updater that embeds an SLH-DSA key (`releaseSLHDSAKey`) accepts only a v2 file with both signatures valid and installs nothing otherwise; one that doesn't embed it checks v1 as before. The first release embedding the SLH-DSA key is signed v1, because the builds that update to it can't check SLH-DSA yet: it is trusted through Ed25519 alone. `.sig` files are read up to 64 KiB. The updater verifies, in order, the SHA-256 against the release notes, then the signature over (file name, version, that SHA-256); the keys are compiled into the app (`src/ZeeCrypt.go`).
+
 # Sender Signatures
 A volume can be signed with the sender's identity. A signed volume has a 128-byte signature block (384 bytes on disk) after the header block: the signer's Ed25519 public key and a signature over
 ```
 "zeecrypt v3 signature" | header MAC | SHA3-256(every chunk tag, in order)
 ```
-The header MAC covers every stanza and the chunk tags cover all the data, so the signature can't be moved to another volume, and a recipient can't re-encrypt the volume to someone else and keep the signature (surreptitious forwarding). The block is encrypted with ChaCha20-Poly1305 under a key derived from the file key, so only people who can open the volume see who signed it. On decryption the app shows "signed by <contact>" for a contact, "signed by unknown <fingerprint>" otherwise, and warns if a signature doesn't verify. Signatures are Ed25519 only (not yet post-quantum).
+The header MAC covers every stanza and the chunk tags cover all the data, so the signature can't be moved to another volume, and a recipient can't re-encrypt the volume to someone else and keep the signature (surreptitious forwarding). The block is encrypted with ChaCha20-Poly1305 under a key derived from the file key, so only people who can open the volume see who signed it. On decryption the app shows "signed by <contact>" for a contact, "signed by unknown <fingerprint>" otherwise, and warns if a signature doesn't verify. That is the *legacy* signature (flags[4] = 1), Ed25519 only. It could be forged by a large quantum computer, which would fake a "signed by" but not read or change data.
+
+**Hybrid signature (flags[4] = 2, format v3.01, experimental).** Signature suite 2: Ed25519 and SLH-DSA-SHAKE-128s (FIPS 205, small variant, category 1; public key 32 bytes, signature 7,856 bytes; signing takes about 0.7 s on a Ryzen 7 9800X3D). Both signatures cover
+```
+"zeecrypt v3 signature suite 2" | lp(Ed25519 key, SLH-DSA key) | header MAC | SHA3-256(every chunk tag, in order)
+```
+The SLH-DSA signature uses the context string `zeecrypt v3 sender signature` and is randomized (hedged). The block is ChaCha20-Poly1305 (associated data `signature suite 2`, same key derivation as the legacy block) over: suite (1, = 2) | Ed25519 key (32) | Ed25519 signature (64) | SLH-DSA key (32) | SLH-DSA signature (7,856) = 7,985 bytes, plus the 16-byte tag, zero-padded to 8,032 bytes (251 units), each 32-byte unit Reed-Solomon encoded (96 bytes), 24,096 bytes on disk. A volume counts as signed only if **both** signatures verify (both are always evaluated), and a signer's name or fingerprint is reported only then. A contact is matched only when both its Ed25519 and SLH-DSA keys equal the block's; a legacy contact (Ed25519 only) therefore shows the signer as unknown. An unknown suite byte is not valid.
 
 # Hardware Keys
 A volume can require a FIDO2 security key (YubiKey, SoloKey, Google Titan, …) on top of its password. ZeeCrypt uses the key's `hmac-secret` extension (WebAuthn PRF) through the Windows WebAuthn API (`webauthn.dll`), so Windows shows its own touch and PIN prompts, and no drivers, admin rights or vendor software are needed. It needs Windows 11 22H2 or later and a key with a PIN: user verification is always required, because a key derives a different secret with and without it.

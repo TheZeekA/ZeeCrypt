@@ -12,7 +12,9 @@ import (
 // rawKey is a cheap Recipient/Identity for tests (no Argon2)
 type rawKey struct{ k []byte }
 
-const stanzaTest byte = 200
+// a type this version knows, so strangers get ErrIncorrect (unknown types
+// give ErrNeedsNewer, see pq_test.go)
+const stanzaTest byte = StanzaPassword
 
 func (r rawKey) Wrap(fileKey []byte, _ Flags) (Stanza, error) {
 	return Stanza{Type: stanzaTest, Body: seal(r.k, fileKey, stanzaTest)}, nil
@@ -259,7 +261,7 @@ func TestReadHeaderErrors(t *testing.T) {
 	if !IsV3(vol) || IsV3(legacy) || IsV3(nil) {
 		t.Error("IsV3")
 	}
-	future := append(rsEncode(rs5, []byte("v3.01")), vol[15:]...)
+	future := append(rsEncode(rs5, []byte("v3.02")), vol[15:]...)
 	if _, err := ReadHeader(bytes.NewReader(future), false); err == nil {
 		t.Error("future version accepted")
 	}
@@ -272,7 +274,7 @@ func TestSignatures(t *testing.T) {
 	for _, flags := range []Flags{{}, {ReedSolomon: true}} {
 		vol := encrypt(t, data, []Recipient{key}, EncryptOptions{Flags: flags, Signer: &Signer{Key: priv}})
 
-		got, res, err := decrypt(vol, []Identity{key}, DecryptOptions{TrustedSigners: []TrustedSigner{{"Alice", pub}}})
+		got, res, err := decrypt(vol, []Identity{key}, DecryptOptions{TrustedSigners: []TrustedSigner{{Name: "Alice", Key: pub}}})
 		if err != nil || !bytes.Equal(got, data) {
 			t.Fatal(err)
 		}
@@ -314,7 +316,7 @@ func TestSignatureForwardingFails(t *testing.T) {
 	fileKey, _ := bob.Unwrap(h.Stanzas, h.Flags)
 	carolStanza, _ := carol.Wrap(fileKey, h.Flags)
 	var nh bytes.Buffer
-	if _, err := writeHeader(&nh, h.Comments, h.Flags, h.HKDFSalt, []Stanza{carolStanza}, k); err != nil {
+	if _, err := writeHeader(&nh, h.Version, h.Comments, h.Flags, h.HKDFSalt, []Stanza{carolStanza}, k); err != nil {
 		t.Fatal(err)
 	}
 	forged := nh.Bytes()

@@ -61,7 +61,7 @@ func TestPublicKeyEncoding(t *testing.T) {
 	if _, err := ParsePublicKey(encode("zeecrypt", []byte("short"))); err == nil {
 		t.Fatal("short key accepted")
 	}
-	if len(id.Public().Fingerprint()) != 19 {
+	if len(id.Public().Fingerprint()) != 32 { // 128 bits: 26 characters in 7 groups
 		t.Fatal("fingerprint")
 	}
 }

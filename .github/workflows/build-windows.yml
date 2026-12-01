@@ -50,6 +50,20 @@ jobs:
       env:
         CGO_ENABLED: 1
 
+    # Known-answer tests of the post-quantum primitives (FrodoKEM, SLH-DSA)
+    # from the library's own suite, and a vulnerability scan of everything
+    # the build imports. The scanner is pinned to an exact version.
+    - name: Primitive known-answer tests and govulncheck
+      run: |
+        cd src
+        go test -short github.com/cloudflare/circl/kem/frodo/... github.com/cloudflare/circl/sign/slhdsa
+        if ($LASTEXITCODE -ne 0) { throw "primitive known-answer tests failed" }
+        go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        if ($LASTEXITCODE -ne 0) { throw "govulncheck found vulnerabilities" }
+      shell: pwsh
+      env:
+        CGO_ENABLED: 1
+
     - name: Add manifest and version info
       run: |
         cd src
@@ -100,6 +114,16 @@ jobs:
           exit 0
         }
         if (-not $env:ZEECRYPT_SIGNING_KEY) { throw "releasePublicKey is set but the ZEECRYPT_SIGNING_KEY secret is missing" }
+        # Once the SLH-DSA release key is embedded, releases need BOTH
+        # signatures, and that private key lives offline, never in CI. So CI
+        # only builds and publishes a DRAFT release; sign it locally and
+        # upload the .sig files, then publish (see src/README.md). Until
+        # then (and for the one transition release) CI signs Ed25519 only.
+        if (Select-String -Path src/ZeeCrypt.go -Pattern '^var releaseSLHDSAKey = "([^"]+)"') {
+          Write-Host "SLH-DSA release key embedded: publishing a draft to be signed offline"
+          echo "DRAFT=true" >> $env:GITHUB_ENV
+          exit 0
+        }
         $pub = $m.Matches[0].Groups[1].Value
         cd src
         go run ./cmd/zeecrypt-sign sign $env:VERSION ZeeCrypt.exe ../ZeeCrypt-Installer.msi
@@ -136,6 +160,7 @@ jobs:
           src/ZeeCrypt.exe.sig
           ZeeCrypt-Installer.msi.sig
         tag_name: ${{ env.VERSION }}
+        draft: ${{ env.DRAFT == 'true' }}
         make_latest: true
         append_body: true
         body: |
