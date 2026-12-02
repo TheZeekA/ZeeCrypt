@@ -234,3 +234,63 @@ func startRewrap() {
 	}()
 }
 
+
+// startAddBackupKey gives a file that was locked with one security key a
+// second (backup) key, without locking it again: the file is opened with its
+// current key and password, and re-wrapped to a main and a backup key (and
+// any people ticked in the main window). The original is never changed.
+func startAddBackupKey() {
+	if password == "" {
+		setKeysStatus("Type the file's password in the main window first", RED)
+		return
+	}
+	f := dialog.File().Title("Choose the file to give a backup security key")
+	f.SetStartDir(startDir())
+	in, err := raised(f.Load)
+	if in == "" || err != nil {
+		return
+	}
+	g := dialog.File().Title("Save the file with its backup key as")
+	g.SetStartDir(filepath.Dir(in))
+	g.SetInitFilename(strings.TrimSuffix(filepath.Base(in), filepath.Ext(in)) + ".backup.pcv")
+	out, err := raised(g.Save)
+	if out == "" || err != nil {
+		return
+	}
+
+	ids := []volume.Identity{volume.FIDO2Password{Password: []byte(password), Device: securityKeyFor(0)}}
+	var registered [][]byte
+	var recips []volume.Recipient
+	for i := 0; i < 2; i++ {
+		i := i
+		recips = append(recips, volume.FIDO2Password{
+			Password:   []byte(password),
+			Device:     securityKeyFor(i),
+			Registered: &registered,
+			Notify:     func(stage string) { setKeysStatus(securityKeyPromptText(i, 2, stage), NEUTRAL) },
+		})
+	}
+	recips = append(recips, chosenRecipients()...)
+
+	keysBusy = true
+	setKeysStatus("Touch the file's current key to open it...", NEUTRAL)
+	go func() {
+		defer func() { keysBusy = false; giu.Update() }()
+		res, err := rewrapFile(in, out, ids, recips)
+		switch {
+		case errors.Is(err, volume.ErrSameKey):
+			setKeysStatus("That is the same security key: plug in a different one for the backup. Nothing was saved.", RED)
+		case errors.Is(err, volume.ErrNoMatchingKey):
+			setKeysStatus("The security key did not respond, was cancelled, or is not the file's key. Nothing was saved.", RED)
+		case errors.Is(err, volume.ErrIncorrect):
+			setKeysStatus("That password and security key do not open the file", RED)
+		case err != nil:
+			msg := err.Error()
+			setKeysStatus(strings.ToUpper(msg[:1])+msg[1:], RED)
+		case res.SignatureDropped:
+			setKeysStatus("Done. The new file opens with either key. Its signature was removed.", YELLOW)
+		default:
+			setKeysStatus("Done. The new file opens with either key.", GREEN)
+		}
+	}()
+}
