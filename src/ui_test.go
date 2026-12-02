@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"ZeeCrypt/keys"
+	"ZeeCrypt/volume"
 )
 
 func rowValue(rows [][2]string, name string) (string, bool) {
@@ -93,5 +94,19 @@ func TestLevelNamesAndNeedsPassword(t *testing.T) {
 	volumeHasPassword = true
 	if !needsPassword() {
 		t.Fatal("a volume with a password stanza needs one")
+	}
+}
+
+// A legacy signature in the name of a contact whose key is upgraded gets a calm
+// warning (not a name, and not a scary one: genuine older files look the same)
+func TestDowngradedSignatureStatus(t *testing.T) {
+	s := volume.SignatureStatus{Signed: true, Valid: true, DowngradedFrom: "Alice"}
+	msg, col := signatureStatus(s)
+	if col != YELLOW || !strings.Contains(msg, "Alice") || strings.Contains(msg, "signed by Alice") {
+		t.Fatalf("status = %q (%v)", msg, col)
+	}
+	s.DowngradedFrom, s.Name = "", "Lee"
+	if msg, col := signatureStatus(s); col != GREEN || !strings.Contains(msg, "signed by Lee") {
+		t.Fatalf("legacy contact status = %q (%v)", msg, col)
 	}
 }

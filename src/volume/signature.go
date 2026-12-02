@@ -109,6 +109,12 @@ type SignatureStatus struct {
 	// Name is the TrustedSigner's name, if the key is a trusted one (only
 	// when Valid)
 	Name string
+	// DowngradedFrom is set for a valid legacy (Ed25519-only) signature whose
+	// key belongs to a trusted signer that also has an SLH-DSA key. Such a
+	// signer signs with both, so an Ed25519-only signature in their name is
+	// either from before they upgraded, or a forgery by someone who broke
+	// Ed25519. It is never reported as theirs (Name stays empty).
+	DowngradedFrom string
 }
 
 // Fingerprint is a short, readable form of an Ed25519 signing key, for
@@ -261,10 +267,20 @@ func checkSignature(h *Header, k keys, tagsHash []byte, trusted []TrustedSigner)
 		}
 		st.Valid, st.Key = true, pub
 		for _, t := range trusted {
-			if t.Key.Equal(pub) {
-				st.Name = t.Name
-				break
+			if !t.Key.Equal(pub) {
+				continue
 			}
+			if len(t.SLH) != 0 {
+				// A signer known to have an SLH-DSA key signs with both, so an
+				// Ed25519-only signature in their name is a downgrade: don't
+				// show their name for it
+				if st.DowngradedFrom == "" {
+					st.DowngradedFrom = t.Name
+				}
+				continue
+			}
+			st.Name = t.Name
+			break
 		}
 		return st
 	}

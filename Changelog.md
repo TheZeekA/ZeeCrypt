@@ -1,6 +1,11 @@
 > History prior to the ZeeCrypt fork belongs to the original [Picocrypt](https://github.com/Picocrypt/Picocrypt) project. New entries for ZeeCrypt will be added above this note going forward.
 
-# v4.0.0 (Unreleased): a new, simpler window
+# v4.0.1 (Unreleased)
+<ul>
+	<li>✓ Security: a legacy (Ed25519-only) signature is no longer shown under the name of a contact whose key is upgraded. Such a contact signs with Ed25519 and SLH-DSA together, so an Ed25519-only signature in their name could be forged by someone who broke Ed25519 alone (for example with a future quantum computer), which defeated the hybrid signatures. The window now says the signature can't be confirmed as from them. A genuine file signed before they upgraded shows the same message.</li>
+</ul>
+
+# v4.0.0 (Released 12/02/2026): a new, simpler window
 <ul>
 	<li>✓ Changed: the whole window is redesigned for people who do not know the jargon. Two columns, numbered steps, a plain-language description under every option, and no cut-off text or hidden tooltips.</li>
 	<li>✓ Changed: the security key is now one switch ("Also need my USB security key") with a short Plug in, PIN, Touch explanation, instead of a setting inside the public keys dialog.</li>

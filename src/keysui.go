@@ -181,6 +181,11 @@ func signatureStatus(s volume.SignatureStatus) (string, color.RGBA) {
 		return "Completed, but its signature FAILED (one of two didn't verify): don't trust who sent it", RED
 	case !s.Valid:
 		return "Completed, but its signature is invalid", YELLOW
+	case s.DowngradedFrom != "":
+		// Valid, but only with the old signature type, in the name of someone
+		// whose key is upgraded and who therefore signs with both. Genuine
+		// older files look the same, so this is a calm warning, not an alarm.
+		return "Completed, but it uses only the old signature type, so it can't be confirmed as from " + s.DowngradedFrom + ". Their key is upgraded: don't rely on who sent it.", YELLOW
 	case s.Name != "" && s.Hybrid:
 		return "Completed (signed by " + s.Name + ")", GREEN
 	case s.Name != "":
