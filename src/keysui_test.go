@@ -55,7 +55,7 @@ func TestEncryptToPublicKeyOnly(t *testing.T) {
 	withIdentity(t)
 	_, st = decrypt(t, vol, "", nil, nil)
 	mustStatus(t, st, "can't open this volume")
-	mustOnly(t, dir, "f.bin.pcv")
+	mustOnly(t, dir, "f.bin.zee")
 
 	useIdentity(me, "", "")
 	out, st = decrypt(t, vol, "", nil, nil)

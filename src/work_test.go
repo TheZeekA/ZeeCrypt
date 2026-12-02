@@ -52,7 +52,7 @@ func TestRoundTrips(t *testing.T) {
 			mustStatus(t, st, "Completed")
 			mustContent(t, out, data)
 			for _, n := range listDir(t, dir) {
-				if strings.HasSuffix(n, ".tmp") || strings.HasSuffix(n, ".incomplete") || (isSplit && n == "f.bin.pcv") {
+				if strings.HasSuffix(n, ".tmp") || strings.HasSuffix(n, ".incomplete") || (isSplit && n == "f.bin.zee") {
 					t.Fatalf("leftover %s in %v", n, listDir(t, dir))
 				}
 			}
@@ -104,7 +104,7 @@ func TestWrongCredentialsMessages(t *testing.T) {
 	mustStatus(t, st, "password or keyfiles are incorrect")
 	_, st = decrypt(t, vol, "wrong", []string{k1, k3}, nil)
 	mustStatus(t, st, "password or keyfiles are incorrect")
-	mustOnly(t, dir, "f.bin.pcv", "1.key", "2.key", "3.key")
+	mustOnly(t, dir, "f.bin.zee", "1.key", "2.key", "3.key")
 }
 
 func TestDuplicateKeyfiles(t *testing.T) {
@@ -145,7 +145,7 @@ func TestFailedDecryptCleansIncompleteAndKeepsExisting(t *testing.T) {
 	out, st := decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "damaged or modified")
 	mustContent(t, out, []byte("EXISTING"))
-	mustOnly(t, dir, "doc.txt", "doc.txt.pcv")
+	mustOnly(t, dir, "doc.txt", "doc.txt.zee")
 }
 
 // ---------- Finding #2/#3: Reed-Solomon repair on deniable and split volumes ----------
@@ -162,7 +162,7 @@ func TestRepairDeniable(t *testing.T) {
 	out, st := decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "Completed")
 	mustContent(t, out, data)
-	mustOnly(t, dir, "f.bin", "f.bin.pcv")
+	mustOnly(t, dir, "f.bin", "f.bin.zee")
 }
 
 func TestRepairSplit(t *testing.T) {
@@ -177,7 +177,7 @@ func TestRepairSplit(t *testing.T) {
 	out, st := decrypt(t, vol+".1", "pw", nil, nil)
 	mustStatus(t, st, "Completed")
 	mustContent(t, out, data)
-	mustOnly(t, dir, "f.bin", "f.bin.pcv.0", "f.bin.pcv.1", "f.bin.pcv.2", "f.bin.pcv.3")
+	mustOnly(t, dir, "f.bin", "f.bin.zee.0", "f.bin.zee.1", "f.bin.zee.2", "f.bin.zee.3")
 }
 
 func TestRepairDeniableSplit(t *testing.T) {
@@ -192,7 +192,7 @@ func TestRepairDeniableSplit(t *testing.T) {
 	out, st := decrypt(t, vol+".0", "pw", nil, nil)
 	mustStatus(t, st, "Completed")
 	mustContent(t, out, data)
-	mustOnly(t, dir, "f.bin", "f.bin.pcv.0", "f.bin.pcv.1", "f.bin.pcv.2", "f.bin.pcv.3")
+	mustOnly(t, dir, "f.bin", "f.bin.zee.0", "f.bin.zee.1", "f.bin.zee.2", "f.bin.zee.3")
 }
 
 // ---------- Finding #4 (+ tail fragment): corrupted padding / appended bytes ----------
@@ -223,7 +223,7 @@ func TestAppendedTailRejectedCleanly(t *testing.T) {
 	f.Close()
 	_, st := decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "irrecoverably damaged")
-	mustOnly(t, dir, "f.bin.pcv")
+	mustOnly(t, dir, "f.bin.zee")
 }
 
 // ---------- Finding #5: keyfile-only header forgery ----------
@@ -243,7 +243,7 @@ func TestKeyfileOnlyForgedHeaderRejected(t *testing.T) {
 	if strings.Contains(st, "Completed") || !(strings.Contains(st, "tampered") || strings.Contains(st, "v1.50/1.51")) {
 		t.Fatalf("forged header not rejected: %q", st)
 	}
-	mustOnly(t, dir, "s.bin.pcv", "k.key")
+	mustOnly(t, dir, "s.bin.zee", "k.key")
 }
 
 // ---------- Finding #6: deniable failures must not leave the unwrapped .tmp ----------
@@ -260,12 +260,12 @@ func TestDeniableFailuresLeaveNoTmp(t *testing.T) {
 	// Wrong password
 	_, st := decrypt(t, vol, "nope", []string{kf}, nil)
 	mustStatus(t, st, "incorrect")
-	mustOnly(t, dir, "f.bin.pcv", "k.key")
+	mustOnly(t, dir, "f.bin.zee", "k.key")
 
 	// No keyfiles selected (only discoverable after unwrapping), then retry in the same UI state
 	_, st = decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "requires keyfiles")
-	mustOnly(t, dir, "f.bin.pcv", "k.key")
+	mustOnly(t, dir, "f.bin.zee", "k.key")
 	keyfiles = []string{kf}
 	fastDecode = true
 	work(false)
@@ -283,7 +283,7 @@ func TestDeniableTamperedLeavesNoTmp(t *testing.T) {
 	flipByte(t, vol, 40+789+100) // auth tag mismatch
 	_, st := decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "damaged or modified")
-	mustOnly(t, dir, "f.bin.pcv")
+	mustOnly(t, dir, "f.bin.zee")
 }
 
 func TestDeniableSplitWrongPasswordThenRetry(t *testing.T) {
@@ -308,11 +308,11 @@ func TestDeniableSplitWrongPasswordThenRetry(t *testing.T) {
 
 func TestTinyFileTreatedAsDeniable(t *testing.T) {
 	dir := t.TempDir()
-	vol := filepath.Join(dir, "junk.pcv")
+	vol := filepath.Join(dir, "junk.zee")
 	writeFile(t, vol, randBytes(t, 20))
 	_, st := decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "too short")
-	mustOnly(t, dir, "junk.pcv")
+	mustOnly(t, dir, "junk.zee")
 }
 
 // ---------- Finding #7: cancelled split leaves no chunks ----------
@@ -385,9 +385,9 @@ func TestExistingTmpNotClobbered(t *testing.T) {
 	os.Remove(in)
 	writeFile(t, vol+".tmp", []byte("USERDATA"))
 	_, st := decrypt(t, vol, "pw", nil, nil)
-	mustStatus(t, st, "Please remove f.bin.pcv.tmp")
+	mustStatus(t, st, "Please remove f.bin.zee.tmp")
 	mustContent(t, vol+".tmp", []byte("USERDATA"))
-	mustOnly(t, dir, "f.bin.pcv", "f.bin.pcv.tmp")
+	mustOnly(t, dir, "f.bin.zee", "f.bin.zee.tmp")
 }
 
 func TestStartIgnoredWhileWorking(t *testing.T) {
@@ -415,7 +415,7 @@ func TestSplitNameWithGlobMetacharacters(t *testing.T) {
 	vol, st := encrypt(t, []string{in}, "pw", nil, func() { split = true; splitSize = "2"; splitSelected = 0 })
 	mustStatus(t, st, "Completed")
 	os.Remove(in)
-	mustOnly(t, dir, "report[1].bin.pcv.0", "report[1].bin.pcv.1", "report[1].bin.pcv.2")
+	mustOnly(t, dir, "report[1].bin.zee.0", "report[1].bin.zee.1", "report[1].bin.zee.2")
 	out, st := decrypt(t, vol+".0", "pw", nil, nil)
 	mustStatus(t, st, "Completed")
 	mustContent(t, out, data)
@@ -424,15 +424,15 @@ func TestSplitNameWithGlobMetacharacters(t *testing.T) {
 func TestRemoveTempInputIdempotent(t *testing.T) {
 	setup()
 	dir := t.TempDir()
-	user := filepath.Join(dir, "foo.pcv")
+	user := filepath.Join(dir, "foo.zee")
 	writeFile(t, user, []byte("user volume"))
-	rec := filepath.Join(dir, "bar.pcv")
+	rec := filepath.Join(dir, "bar.zee")
 	writeFile(t, rec, []byte("recombined"))
 	mode, recombine = "decrypt", true
 	inputFileOld, inputFile, recombinedFile = user, rec, rec
 	removeTempInput()
 	removeTempInput()
-	mustOnly(t, dir, "foo.pcv")
+	mustOnly(t, dir, "foo.zee")
 	if inputFile != user {
 		t.Fatalf("inputFile = %q", inputFile)
 	}

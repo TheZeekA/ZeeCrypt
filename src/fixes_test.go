@@ -55,7 +55,7 @@ func TestDropIgnoredWhileWorking(t *testing.T) {
 		*state = true
 		onWindowDrop([]string{b})
 		*state = false
-		if inputFile != a || outputFile != a+".pcv" || password != "pw" {
+		if inputFile != a || outputFile != a+".zee" || password != "pw" {
 			t.Fatalf("drop changed state: input=%q output=%q", inputFile, outputFile)
 		}
 	}
@@ -73,7 +73,7 @@ func TestRecursiveSkipsExistingOutputs(t *testing.T) {
 	b, c := filepath.Join(dir, "b.txt"), filepath.Join(dir, "c.txt")
 	writeFile(t, b, []byte("bbb"))
 	writeFile(t, c, []byte("ccc"))
-	writeFile(t, b+".pcv", []byte("OLD VOLUME")) // must survive
+	writeFile(t, b+".zee", []byte("OLD VOLUME")) // must survive
 
 	onDrop([]string{b, c})
 	waitScan()
@@ -83,8 +83,8 @@ func TestRecursiveSkipsExistingOutputs(t *testing.T) {
 	waitIdle(t)
 
 	mustStatus(t, mainStatus, "Processed 1 of 2 files; 1 skipped")
-	mustContent(t, b+".pcv", []byte("OLD VOLUME"))
-	if _, err := os.Stat(c + ".pcv"); err != nil {
+	mustContent(t, b+".zee", []byte("OLD VOLUME"))
+	if _, err := os.Stat(c + ".zee"); err != nil {
 		t.Fatal("c.txt was not encrypted")
 	}
 }
@@ -211,7 +211,7 @@ func TestAutoUnzipKeepsTree(t *testing.T) {
 	vol, st := encrypt(t, []string{tree}, "pw", nil, nil)
 	mustStatus(t, st, "Completed")
 
-	extracted := strings.TrimSuffix(vol, ".zip.pcv")
+	extracted := strings.TrimSuffix(vol, ".zip.zee")
 	_, st = decrypt(t, vol, "pw", nil, func() { autoUnzip = true })
 	mustStatus(t, st, "Completed")
 	mustContent(t, filepath.Join(extracted, "tree", "a.txt"), []byte("aaa"))
@@ -230,7 +230,7 @@ func TestDeniableZipKeepsSameNamedUserFile(t *testing.T) {
 	var userZip string
 	_, st := encrypt(t, []string{a, b}, "pw", nil, func() {
 		deniability = true
-		userZip = strings.TrimSuffix(outputFile, ".pcv") // "encrypted-<time>.zip"
+		userZip = strings.TrimSuffix(outputFile, ".zee") // "encrypted-<time>.zip"
 		writeFile(t, userZip, []byte("USER ZIP"))
 	})
 	mustStatus(t, st, "Completed")
@@ -255,7 +255,7 @@ func TestSplitKeepsUnrelatedSameNamedFiles(t *testing.T) {
 	dir := t.TempDir()
 	in := filepath.Join(dir, "f.bin")
 	writeFile(t, in, randBytes(t, 5000))
-	notes := filepath.Join(dir, "f.bin.pcv.notes.txt")
+	notes := filepath.Join(dir, "f.bin.zee.notes.txt")
 	writeFile(t, notes, []byte("mine"))
 	_, st := encrypt(t, []string{in}, "pw", nil, func() { split = true; splitSize = "2"; splitSelected = 0 })
 	mustStatus(t, st, "Completed")
@@ -292,15 +292,15 @@ func TestOutputNameFromDialog(t *testing.T) {
 	setup()
 	mode, inputFile = "encrypt", `C:\d\report.txt`
 	for in, want := range map[string]string{
-		`C:\d\backup.2026.11`: `C:\d\backup.2026.11.txt.pcv`,
-		`C:\d\x.txt.pcv`:      `C:\d\x.txt.pcv`,
-		`C:\d\x.pcv`:          `C:\d\x.txt.pcv`,
+		`C:\d\backup.2026.11`: `C:\d\backup.2026.11.txt.zee`,
+		`C:\d\x.txt.zee`:      `C:\d\x.txt.zee`,
+		`C:\d\x.zee`:          `C:\d\x.txt.zee`,
 	} {
 		if got := outputNameFromDialog(in); got != want {
 			t.Errorf("encrypt %q -> %q, want %q", in, got, want)
 		}
 	}
-	mode, inputFile = "decrypt", `C:\d\a.zip.pcv`
+	mode, inputFile = "decrypt", `C:\d\a.zip.zee`
 	for in, want := range map[string]string{
 		`C:\d\out`:     `C:\d\out.zip`,
 		`C:\d\out.zip`: `C:\d\out.zip`,
@@ -315,15 +315,15 @@ func TestOutputNameFromDialog(t *testing.T) {
 
 func TestSplitChunkDetection(t *testing.T) {
 	for name, want := range map[string]bool{
-		"a.pcv.0": true, "a.pcv.12": true, "a.pcv.2024x": false, "a.pcv.notes": false, "a.pcv": false,
+		"a.zee.0": true, "a.zee.12": true, "a.zee.2024x": false, "a.zee.notes": false, "a.zee": false, "a.pcv.3": true, "a.pcv": false,
 	} {
 		if got := splitChunkRegex.MatchString(name); got != want {
 			t.Errorf("%q: %v, want %v", name, got, want)
 		}
 	}
 	dir := t.TempDir()
-	base := filepath.Join(dir, "v[1].pcv")
-	for _, n := range []string{"v[1].pcv.0", "v[1].pcv.1", "v[1].pcv.notes", "v[1].pcv.1.bak"} {
+	base := filepath.Join(dir, "v[1].zee")
+	for _, n := range []string{"v[1].zee.0", "v[1].zee.1", "v[1].zee.notes", "v[1].zee.1.bak"} {
 		writeFile(t, filepath.Join(dir, n), nil)
 	}
 	if got := existingChunks(base); len(got) != 2 {

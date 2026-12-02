@@ -183,6 +183,6 @@ func TestMalformedCommentLengthRejected(t *testing.T) {
 		if comments != "Comments are corrupted" {
 			t.Fatalf("%q: comments = %q, want the corrupted notice", bad, comments)
 		}
-		mustOnly(t, dir, "m.bin", "m.bin.pcv")
+		mustOnly(t, dir, "m.bin", "m.bin.zee")
 	}
 }

@@ -139,7 +139,7 @@ func removePSK() {
 
 // ---------- Re-wrap ----------
 
-var splitChunkName = regexp.MustCompile(`(?i)\.pcv\.\d+$`)
+var splitChunkName = regexp.MustCompile(`(?i)\.(zee|pcv)\.\d+$`)
 
 var errNotRewrappable = errors.New("Not a re-wrappable volume (deniable volumes, volumes from before v3 and split chunks can't be re-wrapped)")
 
@@ -203,7 +203,7 @@ func startRewrap() {
 	}
 	g := dialog.File().Title("Save the re-wrapped volume as")
 	g.SetStartDir(filepath.Dir(in))
-	g.SetInitFilename(strings.TrimSuffix(filepath.Base(in), filepath.Ext(in)) + ".rewrapped.pcv")
+	g.SetInitFilename(strings.TrimSuffix(filepath.Base(in), filepath.Ext(in)) + ".rewrapped.zee")
 	out, err := raised(g.Save)
 	if out == "" || err != nil {
 		return
@@ -252,7 +252,7 @@ func startAddBackupKey() {
 	}
 	g := dialog.File().Title("Save the file with its backup key as")
 	g.SetStartDir(filepath.Dir(in))
-	g.SetInitFilename(strings.TrimSuffix(filepath.Base(in), filepath.Ext(in)) + ".backup.pcv")
+	g.SetInitFilename(strings.TrimSuffix(filepath.Base(in), filepath.Ext(in)) + ".backup.zee")
 	out, err := raised(g.Save)
 	if out == "" || err != nil {
 		return

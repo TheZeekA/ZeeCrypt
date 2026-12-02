@@ -67,7 +67,7 @@ func TestEncryptWithSharedSecretAndHybridSignature(t *testing.T) {
 	bob.SetPSK(0, nil)
 	_, st = decrypt(t, vol, "", nil, nil)
 	mustStatus(t, st, "can't open this volume")
-	mustOnly(t, dir, "f.bin.pcv")
+	mustOnly(t, dir, "f.bin.zee")
 }
 
 func readHeaderOf(t *testing.T, path string) *volume.Header {
@@ -111,7 +111,7 @@ func TestRewrapFile(t *testing.T) {
 	orig, _ := os.ReadFile(vol)
 
 	bob := upgradedIdentity(t)
-	newVol := filepath.Join(dir, "moved.pcv")
+	newVol := filepath.Join(dir, "moved.zee")
 	res, err := rewrapFile(vol, newVol, []volume.Identity{alice.Opener()}, []volume.Recipient{bob.Public().Recipient()})
 	if err != nil || res.SignatureDropped || res.Version != volume.VersionExt {
 		t.Fatalf("%+v %v", res, err)
@@ -120,7 +120,7 @@ func TestRewrapFile(t *testing.T) {
 	if now, _ := os.ReadFile(vol); !bytes.Equal(now, orig) {
 		t.Fatal("original changed")
 	}
-	mustOnly(t, dir, "f.bin.pcv", "moved.pcv")
+	mustOnly(t, dir, "f.bin.zee", "moved.zee")
 
 	useIdentity(bob, "", "")
 	out, st := decrypt(t, newVol, "", nil, nil)
@@ -136,15 +136,15 @@ func TestRewrapFile(t *testing.T) {
 	if _, err := rewrapFile(vol, vol, []volume.Identity{alice.Opener()}, []volume.Recipient{bob.Public().Recipient()}); err == nil {
 		t.Fatal("re-wrapped over the original")
 	}
-	if _, err := rewrapFile(vol, filepath.Join(dir, "x.pcv"), []volume.Identity{bob.Opener()}, []volume.Recipient{bob.Public().Recipient()}); err == nil {
+	if _, err := rewrapFile(vol, filepath.Join(dir, "x.zee"), []volume.Identity{bob.Opener()}, []volume.Recipient{bob.Public().Recipient()}); err == nil {
 		t.Fatal("wrong identity accepted")
 	}
-	if _, err := rewrapFile(vol+".0", filepath.Join(dir, "y.pcv"), nil, nil); err == nil {
+	if _, err := rewrapFile(vol+".0", filepath.Join(dir, "y.zee"), nil, nil); err == nil {
 		t.Fatal("split chunk accepted")
 	}
 	notVol := filepath.Join(dir, "plain.txt")
 	writeFile(t, notVol, []byte("not a volume, but long enough to be read as one header? no"))
-	if _, err := rewrapFile(notVol, filepath.Join(dir, "z.pcv"), nil, nil); err == nil {
+	if _, err := rewrapFile(notVol, filepath.Join(dir, "z.zee"), nil, nil); err == nil {
 		t.Fatal("non-volume accepted")
 	}
 	// A leftover temp file from any of those would show here

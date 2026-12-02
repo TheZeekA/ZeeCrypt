@@ -90,7 +90,7 @@ func TestSecurityKeyRoundTrip(t *testing.T) {
 	useFakeSecurityKey(t) // a different key
 	_, st = decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "The security key did not respond, was cancelled, or is not the right key")
-	mustOnly(t, dir, "f.bin.pcv")
+	mustOnly(t, dir, "f.bin.zee")
 }
 
 func TestSecurityKeyNeedsPassword(t *testing.T) {
@@ -244,7 +244,7 @@ func TestAddBackupKeyToExistingFile(t *testing.T) {
 		volume.FIDO2Password{Password: []byte("pw"), Device: securityKeyFor(0), Registered: &registered},
 		volume.FIDO2Password{Password: []byte("pw"), Device: securityKeyFor(1), Registered: &registered},
 	}
-	out := filepath.Join(dir, "f.backup.pcv")
+	out := filepath.Join(dir, "f.backup.zee")
 	if _, err := rewrapFile(vol, out, ids, recips); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestAddBackupKeyToExistingFile(t *testing.T) {
 	// The same key again is refused, and nothing is written
 	testBackupKey = keyA
 	registered = nil
-	out2 := filepath.Join(dir, "same.pcv")
+	out2 := filepath.Join(dir, "same.zee")
 	if _, err := rewrapFile(vol, out2, ids, []volume.Recipient{
 		volume.FIDO2Password{Password: []byte("pw"), Device: keyA, Registered: &registered},
 		volume.FIDO2Password{Password: []byte("pw"), Device: keyA, Registered: &registered},

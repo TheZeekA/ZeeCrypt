@@ -48,14 +48,14 @@ func setCompression(level int32) {
 		return
 	}
 	// A single file: in its own .tar.zst when compressing, as is otherwise
-	base := strings.TrimSuffix(outputFile, ".pcv")
+	base := strings.TrimSuffix(outputFile, volumeExt)
 	if wasCompressed {
 		base = strings.TrimSuffix(base, ".tar.zst")
 	}
 	if compress {
-		outputFile = base + ".tar.zst.pcv"
+		outputFile = base + ".tar.zst" + volumeExt
 	} else {
-		outputFile = base + ".pcv"
+		outputFile = base + volumeExt
 	}
 }
 
@@ -81,9 +81,9 @@ func archiveExt() string {
 // withArchiveExt gives an archive volume name ("x.zip.pcv" or
 // "x.tar.zst.pcv") the extension for the current compression choice
 func withArchiveExt(out string) string {
-	for _, e := range []string{".zip.pcv", ".tar.zst.pcv"} {
+	for _, e := range []string{".zip" + volumeExt, ".tar.zst" + volumeExt, ".zip" + legacyVolumeExt, ".tar.zst" + legacyVolumeExt} {
 		if strings.HasSuffix(out, e) {
-			return strings.TrimSuffix(out, e) + archiveExt() + ".pcv"
+			return strings.TrimSuffix(out, e) + archiveExt() + volumeExt
 		}
 	}
 	return out
@@ -92,7 +92,8 @@ func withArchiveExt(out string) string {
 // isArchiveVolume reports whether decrypting 'volume' gives an archive that
 // auto-unzip can extract
 func isArchiveVolume(volume string) bool {
-	return strings.HasSuffix(volume, ".zip.pcv") || strings.HasSuffix(volume, ".tar.zst.pcv")
+	v := trimVolumeExt(volume)
+	return v != volume && (strings.HasSuffix(v, ".zip") || strings.HasSuffix(v, ".tar.zst"))
 }
 
 // ---------- Writing ----------

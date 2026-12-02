@@ -67,7 +67,7 @@ Make sure to only download ZeeCrypt from this repository. When sharing ZeeCrypt 
 ## Windows
 To download the latest, standalone, and portable executable for Windows, click <a href="https://github.com/TheZeekA/ZeeCrypt/releases/latest/download/ZeeCrypt.exe">here</a>.
 
-If you use ZeeCrypt frequently, you can also download the [installer](https://github.com/TheZeekA/ZeeCrypt/releases/latest/download/ZeeCrypt-Installer.msi) for Start Menu and Desktop shortcuts, automatic file extension association, and right-click "Open with ZeeCrypt", "Encrypt with ZeeCrypt" and "Decrypt with ZeeCrypt" entries in Explorer (on Windows 11, under "Show more options"). This installs to Program Files, so it requires administrator privileges (a UAC prompt) during installation.
+If you use ZeeCrypt frequently, you can also download the [installer](https://github.com/TheZeekA/ZeeCrypt/releases/latest/download/ZeeCrypt-Installer.msi) for Start Menu and Desktop shortcuts, automatic <code>.zee</code> file association (double-click a locked file to open it; older <code>.pcv</code> files open too), and right-click "Open with ZeeCrypt", "Encrypt with ZeeCrypt" and "Decrypt with ZeeCrypt" entries in Explorer (on Windows 11, under "Show more options"). This installs to Program Files, so it requires administrator privileges (a UAC prompt) during installation.
 
 If your antivirus flags ZeeCrypt as a virus, please report it as a false positive to help everyone.
 
@@ -193,7 +193,7 @@ This section explains, option by option, what the window does to your file and h
 | **Add a note** | Comment bytes, Reed-Solomon encoded | Stored in the clear, but covered by the header MAC |
 | **Sign as you** | flags[4] = 1 (Ed25519) or 2 (Ed25519 + SLH-DSA) | An encrypted signature block after the header; see below |
 | **Make the locked file smaller** | None (the content is an archive) | A `.tar.zst` archive (zstd) is built first and is what gets encrypted |
-| **Cut it into smaller pieces** | None | The finished file is split into `name.pcv.0`, `.1`, ... |
+| **Cut it into smaller pieces** | None | The finished file is split into `name.zee.0`, `.1`, ... |
 
 ## Password, keyfiles and the generator
 - **Password check.** The password is stretched with Argon2id (4 passes, 1 GiB, 4 threads; 8 passes, 1 GiB, 8 threads for Extra strong and Maximum). The result, with the keyfile key if keyfiles are used, goes through HKDF-SHA3-256 to make the key that wraps the file key.
