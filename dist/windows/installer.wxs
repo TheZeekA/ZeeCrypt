@@ -86,17 +86,19 @@
       </Component>
 
       <!--
-        .pcv file association. HKCR is the correct root for a per-machine
+        .zee file association (and .pcv, the extension before v4.1). HKCR is the correct root for a per-machine
         install: WiX/Windows Installer resolves it to
         HKEY_LOCAL_MACHINE\Software\Classes, which is visible to every user
         on the machine (as opposed to HKCU, which would only apply to
         whichever account happened to run the elevated installer).
       -->
       <Component Id="FileAssociation" Guid="*">
-        <RegistryValue Root="HKCR" Key=".pcv" Value="ZeeCrypt.pcv" Type="string" KeyPath="yes" />
-        <RegistryValue Root="HKCR" Key="ZeeCrypt.pcv" Value="ZeeCrypt Encrypted Volume" Type="string" />
-        <RegistryValue Root="HKCR" Key="ZeeCrypt.pcv\DefaultIcon" Value="[APPFOLDER]ZeeCrypt.exe,0" Type="string" />
-        <RegistryValue Root="HKCR" Key="ZeeCrypt.pcv\shell\open\command" Value="&quot;[APPFOLDER]ZeeCrypt.exe&quot; -- &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKCR" Key=".zee" Value="ZeeCrypt.zee" Type="string" KeyPath="yes" />
+        <!-- Volumes from v4.0.1 and earlier (and Picocrypt) still open with ZeeCrypt -->
+        <RegistryValue Root="HKCR" Key=".pcv" Value="ZeeCrypt.zee" Type="string" />
+        <RegistryValue Root="HKCR" Key="ZeeCrypt.zee" Value="ZeeCrypt Encrypted Volume" Type="string" />
+        <RegistryValue Root="HKCR" Key="ZeeCrypt.zee\DefaultIcon" Value="[APPFOLDER]ZeeCrypt.exe,0" Type="string" />
+        <RegistryValue Root="HKCR" Key="ZeeCrypt.zee\shell\open\command" Value="&quot;[APPFOLDER]ZeeCrypt.exe&quot; -- &quot;%1&quot;" Type="string" />
       </Component>
 
       <!-- Clean up the Start Menu folder on uninstall -->
@@ -110,10 +112,10 @@
         are under "Show more options").
 
         - "Open with ZeeCrypt" on files and folders: auto-detects encrypt or
-          decrypt (.pcv or a .pcv.N chunk means decrypt, see onDrop()).
-        - "Encrypt with ZeeCrypt" on files (except .pcv) and folders: always
+          decrypt (.zee, .pcv or a .zee.N chunk means decrypt, see onDrop()).
+        - "Encrypt with ZeeCrypt" on files (except .zee and .pcv) and folders: always
           encrypts.
-        - "Decrypt with ZeeCrypt" on .pcv files: always decrypts.
+        - "Decrypt with ZeeCrypt" on .zee and .pcv files: always decrypts.
 
         "%1" is quoted so a path containing spaces arrives as one argument,
         and "-" "-" (two hyphens) ends ZeeCrypt's options, so a file named
@@ -142,7 +144,7 @@
         <RegistryValue Root="HKCR" Key="*\shell\ZeeCrypt.Encrypt" Value="Encrypt with ZeeCrypt" Type="string" KeyPath="yes" />
         <RegistryValue Root="HKCR" Key="*\shell\ZeeCrypt.Encrypt" Name="Icon" Value="[APPFOLDER]ZeeCrypt.exe,0" Type="string" />
         <RegistryValue Root="HKCR" Key="*\shell\ZeeCrypt.Encrypt" Name="MultiSelectModel" Value="Player" Type="string" />
-        <RegistryValue Root="HKCR" Key="*\shell\ZeeCrypt.Encrypt" Name="AppliesTo" Value="NOT System.FileExtension:=.pcv" Type="string" />
+        <RegistryValue Root="HKCR" Key="*\shell\ZeeCrypt.Encrypt" Name="AppliesTo" Value="NOT System.FileExtension:=.zee AND NOT System.FileExtension:=.pcv" Type="string" />
         <RegistryValue Root="HKCR" Key="*\shell\ZeeCrypt.Encrypt\command" Value="&quot;[APPFOLDER]ZeeCrypt.exe&quot; --encrypt -- &quot;%1&quot;" Type="string" />
       </Component>
 
@@ -154,10 +156,10 @@
       </Component>
 
       <Component Id="ContextMenuDecrypt" Guid="*">
-        <RegistryValue Root="HKCR" Key="ZeeCrypt.pcv\shell\ZeeCrypt.Decrypt" Value="Decrypt with ZeeCrypt" Type="string" KeyPath="yes" />
-        <RegistryValue Root="HKCR" Key="ZeeCrypt.pcv\shell\ZeeCrypt.Decrypt" Name="Icon" Value="[APPFOLDER]ZeeCrypt.exe,0" Type="string" />
-        <RegistryValue Root="HKCR" Key="ZeeCrypt.pcv\shell\ZeeCrypt.Decrypt" Name="MultiSelectModel" Value="Single" Type="string" />
-        <RegistryValue Root="HKCR" Key="ZeeCrypt.pcv\shell\ZeeCrypt.Decrypt\command" Value="&quot;[APPFOLDER]ZeeCrypt.exe&quot; --decrypt -- &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKCR" Key="ZeeCrypt.zee\shell\ZeeCrypt.Decrypt" Value="Decrypt with ZeeCrypt" Type="string" KeyPath="yes" />
+        <RegistryValue Root="HKCR" Key="ZeeCrypt.zee\shell\ZeeCrypt.Decrypt" Name="Icon" Value="[APPFOLDER]ZeeCrypt.exe,0" Type="string" />
+        <RegistryValue Root="HKCR" Key="ZeeCrypt.zee\shell\ZeeCrypt.Decrypt" Name="MultiSelectModel" Value="Single" Type="string" />
+        <RegistryValue Root="HKCR" Key="ZeeCrypt.zee\shell\ZeeCrypt.Decrypt\command" Value="&quot;[APPFOLDER]ZeeCrypt.exe&quot; --decrypt -- &quot;%1&quot;" Type="string" />
       </Component>
     </ComponentGroup>
   </Fragment>

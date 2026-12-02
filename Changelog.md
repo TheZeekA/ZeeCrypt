@@ -1,5 +1,11 @@
 > History prior to the ZeeCrypt fork belongs to the original [Picocrypt](https://github.com/Picocrypt/Picocrypt) project. New entries for ZeeCrypt will be added above this note going forward.
 
+# v4.1.0 (Released 12/03/2026)
+<ul>
+	<li>✓ Changed: locked files now end in <code>.zee</code> instead of <code>.pcv</code> (for example <code>photo.jpg.zee</code>, <code>photo.jpg.zee.0</code> when split). Files ending in <code>.pcv</code> still open, and the file format is unchanged.</li>
+	<li>✓ Changed: the installer registers <code>.zee</code> (and still <code>.pcv</code>) with ZeeCrypt, so double-clicking a locked file opens it in ZeeCrypt, and "Decrypt with ZeeCrypt" appears on both. Installing the update changes the double-click association; the portable exe does not set one.</li>
+</ul>
+
 # v4.0.1 (Released 12/03/2026)
 <ul>
 	<li>✓ Security: a legacy (Ed25519-only) signature is no longer shown under the name of a contact whose key is upgraded. Such a contact signs with Ed25519 and SLH-DSA together, so an Ed25519-only signature in their name could be forged by someone who broke Ed25519 alone (for example with a future quantum computer), which defeated the hybrid signatures. The window now says the signature can't be confirmed as from them. A genuine file signed before they upgraded shows the same message.</li>

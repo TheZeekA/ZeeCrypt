@@ -399,7 +399,7 @@ func drawEmpty() {
 	).Build()
 
 	gap(4)
-	label("To open a locked file, drop the file ending in .pcv here instead.", uiMuted)
+	label("To open a locked file, drop the file ending in .zee here instead.", uiMuted)
 	gap(2)
 	drawStatus()
 }
@@ -1277,7 +1277,7 @@ func changeOutput() {
 	}())
 
 	// Prefill the filename
-	tmp := strings.TrimSuffix(filepath.Base(outputFile), ".pcv")
+	tmp := strings.TrimSuffix(filepath.Base(outputFile), volumeExt)
 	f.SetInitFilename(strings.TrimSuffix(tmp, filepath.Ext(tmp)))
 	if mode == "encrypt" && usesArchive() {
 		f.SetInitFilename("encrypted-" + strconv.Itoa(int(time.Now().Unix())))

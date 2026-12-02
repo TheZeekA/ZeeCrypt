@@ -68,7 +68,7 @@ var TRANSPARENT = color.RGBA{0x00, 0x00, 0x00, 0x00}
 
 // Generic variables
 var window *giu.MasterWindow
-var version = "v4.0.1"
+var version = "v4.1.0"
 
 // Written to the 5-byte header version field. It identifies the volume format,
 // not the app release, and must stay in "vX.YY" form: decryption checks it with
@@ -437,7 +437,7 @@ func onClickStartButton() {
 					fastDecode = true // a repair pass on the previous file clears it
 
 					// There's no overwrite prompt per file, so never replace
-					// anything: a folder holding both "a.txt" and "a.txt.pcv"
+					// anything: a folder holding both "a.txt" and "a.txt.zee"
 					// would otherwise have each one overwrite the other
 					if mode == "" { // onDrop couldn't read it
 						failed++
@@ -534,7 +534,7 @@ func onDrop(names []string) {
 	// of its split chunks) makes sense
 	if forcedMode == "decrypt" {
 		isVolume := false
-		if len(names) == 1 && (strings.HasSuffix(names[0], ".pcv") || splitChunkRegex.MatchString(names[0])) {
+		if len(names) == 1 && (isVolumeName(names[0]) || splitChunkRegex.MatchString(names[0])) {
 			if stat, err := os.Stat(names[0]); err == nil && !stat.IsDir() {
 				isVolume = true
 			}
@@ -569,14 +569,14 @@ func onDrop(names []string) {
 			startLabel = "Zip and Encrypt"
 			onlyFolders = append(onlyFolders, names[0])
 			inputFile = filepath.Join(filepath.Dir(names[0]), "encrypted-"+strconv.Itoa(int(time.Now().Unix()))) + ".zip"
-			outputFile = inputFile + ".pcv"
+			outputFile = inputFile + volumeExt
 		} else { // A file was dropped
 			files++
 			requiredFreeSpace = stat.Size()
 
-			// Is the file a part of a split volume? ("name.pcv.<number>")
+			// Is the file a part of a split volume? ("name.zee.<number>")
 			isSplit := splitChunkRegex.MatchString(names[0])
-			isVolume := strings.HasSuffix(names[0], ".pcv") || isSplit
+			isVolume := isVolumeName(names[0]) || isSplit
 			if forcedMode == "encrypt" { // e.g. encrypt a volume again with another key
 				isSplit, isVolume = false, false
 			}
@@ -591,7 +591,7 @@ func onDrop(names []string) {
 
 				// Get the correct input and output filenames
 				if isSplit {
-					ind := strings.LastIndex(names[0], ".pcv.")
+					ind := splitChunkRegex.FindStringIndex(names[0])[0]
 					names[0] = names[0][:ind+4]
 					inputFile = names[0]
 					outputFile = names[0][:ind]
@@ -728,7 +728,7 @@ func onDrop(names []string) {
 				inputLabel = "1 file"
 				startLabel = "Encrypt"
 				inputFile = names[0]
-				outputFile = names[0] + ".pcv"
+				outputFile = names[0] + volumeExt
 				giu.Update()
 			}
 
@@ -788,7 +788,7 @@ func onDrop(names []string) {
 
 		// Set the input and output paths
 		inputFile = filepath.Join(filepath.Dir(names[0]), "encrypted-"+strconv.Itoa(int(time.Now().Unix()))) + ".zip"
-		outputFile = inputFile + ".pcv"
+		outputFile = inputFile + volumeExt
 		giu.Update()
 	}
 
@@ -924,10 +924,10 @@ func work(prepared bool) {
 
 		// Open a temporary archive for writing
 		outputFile = withArchiveExt(outputFile)
-		if compress && !strings.HasSuffix(outputFile, ".tar.zst.pcv") { // a single file
-			outputFile = strings.TrimSuffix(outputFile, ".pcv") + ".tar.zst.pcv"
+		if compress && !strings.HasSuffix(outputFile, ".tar.zst" + volumeExt) { // a single file
+			outputFile = strings.TrimSuffix(outputFile, volumeExt) + ".tar.zst" + volumeExt
 		}
-		inputFile = strings.TrimSuffix(outputFile, ".pcv") + ".tmp"
+		inputFile = strings.TrimSuffix(outputFile, volumeExt) + ".tmp"
 		if _, err := os.Stat(inputFile); err == nil {
 			mainStatus = "Please remove " + filepath.Base(inputFile)
 			mainStatusColor = RED
@@ -1055,15 +1055,15 @@ func work(prepared bool) {
 		}
 
 		// Make sure not to overwrite anything
-		_, err := os.Stat(outputFile + ".pcv")
+		_, err := os.Stat(outputFile + volumeExt)
 		if err == nil { // File already exists
-			mainStatus = "Please remove " + filepath.Base(outputFile+".pcv")
+			mainStatus = "Please remove " + filepath.Base(outputFile+volumeExt)
 			mainStatusColor = RED
 			return
 		}
 
 		// Create a .pcv to combine chunks into
-		fout, err := os.Create(outputFile + ".pcv")
+		fout, err := os.Create(outputFile + volumeExt)
 		if err != nil { // Make sure file is writable
 			accessDenied("Write")
 			return
@@ -1075,7 +1075,7 @@ func work(prepared bool) {
 			fin, err := os.Open(fmt.Sprintf("%s.%d", inputFile, i))
 			if err != nil {
 				fout.Close()
-				os.Remove(outputFile + ".pcv")
+				os.Remove(outputFile + volumeExt)
 				resetUI()
 				accessDenied("Read")
 				return
@@ -1084,7 +1084,7 @@ func work(prepared bool) {
 			for {
 				if !working {
 					cancel(fin, fout)
-					os.Remove(outputFile + ".pcv")
+					os.Remove(outputFile + volumeExt)
 					return
 				}
 
@@ -1101,7 +1101,7 @@ func work(prepared bool) {
 
 				if err != nil || n != len(data) {
 					insufficientSpace(fin, fout)
-					os.Remove(outputFile + ".pcv")
+					os.Remove(outputFile + volumeExt)
 					return
 				}
 
@@ -1115,12 +1115,12 @@ func work(prepared bool) {
 		}
 		if err := fout.Close(); err != nil {
 			insufficientSpace(nil, nil)
-			os.Remove(outputFile + ".pcv")
+			os.Remove(outputFile + volumeExt)
 			return
 		}
-		recombinedFile = outputFile + ".pcv"
+		recombinedFile = outputFile + volumeExt
 		inputFileOld = inputFile
-		inputFile = outputFile + ".pcv"
+		inputFile = outputFile + volumeExt
 	}
 
 	// Input volume has plausible deniability
@@ -2451,8 +2451,8 @@ func resetUI() {
 
 const deniabilityNeedsPassword = "Deniability requires a password (keyfiles alone can't protect it)"
 
-// A chunk of a split volume: "<name>.pcv.<number>"
-var splitChunkRegex = regexp.MustCompile(`\.pcv\.\d+$`)
+// A chunk of a split volume: "<name>.zee.<number>"
+var splitChunkRegex = regexp.MustCompile(`\.(zee|pcv)\.\d+$`)
 
 // The window's drop callback. Dropping while an operation runs (or while the
 // overwrite prompt waits) would reset the very state work() is using: mode,
@@ -2644,20 +2644,20 @@ func outputNameFromDialog(file string) string {
 	var ext string
 	if mode == "encrypt" {
 		if usesArchive() {
-			ext = archiveExt() + ".pcv"
+			ext = archiveExt() + volumeExt
 		} else {
-			ext = filepath.Ext(inputFile) + ".pcv"
+			ext = filepath.Ext(inputFile) + volumeExt
 		}
-	} else if strings.HasSuffix(inputFile, ".tar.zst.pcv") {
+	} else if strings.HasSuffix(trimVolumeExt(inputFile), ".tar.zst") {
 		ext = ".tar.zst"
-	} else if strings.HasSuffix(inputFile, ".zip.pcv") {
+	} else if strings.HasSuffix(trimVolumeExt(inputFile), ".zip") {
 		ext = ".zip"
 	} else {
-		ext = filepath.Ext(strings.TrimSuffix(filepath.Base(inputFile), ".pcv"))
+		ext = filepath.Ext(trimVolumeExt(filepath.Base(inputFile)))
 	}
 
 	name := filepath.Base(file)
-	for _, s := range []string{ext, ".pcv", strings.TrimSuffix(ext, ".pcv")} {
+	for _, s := range []string{ext, volumeExt, legacyVolumeExt, trimVolumeExt(ext)} {
 		if s != "" && len(name) > len(s) && strings.EqualFold(name[len(name)-len(s):], s) {
 			name = name[:len(name)-len(s)]
 			break
@@ -3367,4 +3367,24 @@ func main() {
 
 	// Start the UI
 	window.Run(draw)
+}
+
+// Volumes are written as ".zee". Files ending in ".pcv" (written by v4.0.1
+// and earlier, and by Picocrypt) are still opened.
+const (
+	volumeExt       = ".zee"
+	legacyVolumeExt = ".pcv"
+)
+
+// isVolumeName reports whether a file name has a volume extension
+func isVolumeName(name string) bool {
+	return strings.HasSuffix(name, volumeExt) || strings.HasSuffix(name, legacyVolumeExt)
+}
+
+// trimVolumeExt removes a trailing volume extension, if there is one
+func trimVolumeExt(name string) string {
+	if strings.HasSuffix(name, volumeExt) {
+		return strings.TrimSuffix(name, volumeExt)
+	}
+	return strings.TrimSuffix(name, legacyVolumeExt)
 }

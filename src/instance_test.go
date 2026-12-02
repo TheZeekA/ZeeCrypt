@@ -16,8 +16,8 @@ func TestParseArgs(t *testing.T) {
 	}{
 		{nil, "", nil},
 		{[]string{`C:\a b\x.txt`}, "", []string{`C:\a b\x.txt`}},
-		{[]string{"--encrypt", "--", `C:\x.pcv`}, "encrypt", []string{`C:\x.pcv`}},
-		{[]string{"--decrypt", "--", `C:\x.pcv`}, "decrypt", []string{`C:\x.pcv`}},
+		{[]string{"--encrypt", "--", `C:\x.zee`}, "encrypt", []string{`C:\x.zee`}},
+		{[]string{"--decrypt", "--", `C:\x.zee`}, "decrypt", []string{`C:\x.zee`}},
 		{[]string{"-x.txt"}, "", []string{"-x.txt"}},                        // dash names are paths
 		{[]string{"--", "--encrypt"}, "", []string{"--encrypt"}},            // after "--" everything is a path
 		{[]string{"--bogus", "a"}, "", []string{"--bogus", "a"}},            // unknown options are paths
@@ -36,7 +36,7 @@ func TestRequestEncoding(t *testing.T) {
 	for _, r := range []launchRequest{
 		{},
 		{mode: "encrypt", paths: []string{`C:\a b\é.txt`, `D:\x`}},
-		{mode: "decrypt", paths: []string{`C:\v.pcv`}},
+		{mode: "decrypt", paths: []string{`C:\v.zee`}},
 	} {
 		got, err := decodeRequest(encodeRequest(r))
 		if err != nil || got.mode != r.mode || !reflect.DeepEqual(got.paths, r.paths) {
@@ -61,9 +61,9 @@ func TestMergeRequests(t *testing.T) {
 	// A different verb later in the burst replaces what came before it
 	got = mergeRequests([]launchRequest{
 		{mode: "encrypt", paths: []string{`C:\a`}},
-		{mode: "decrypt", paths: []string{`C:\v.pcv`}},
+		{mode: "decrypt", paths: []string{`C:\v.zee`}},
 	})
-	if got.mode != "decrypt" || !reflect.DeepEqual(got.paths, []string{`C:\v.pcv`}) {
+	if got.mode != "decrypt" || !reflect.DeepEqual(got.paths, []string{`C:\v.zee`}) {
 		t.Errorf("merge across modes = %+v", got)
 	}
 }
@@ -103,7 +103,7 @@ func TestPipeForwarding(t *testing.T) {
 
 	want := []launchRequest{
 		{mode: "encrypt", paths: []string{`C:\one two\a.txt`}},
-		{mode: "", paths: []string{`C:\b.pcv`, `C:\c`}},
+		{mode: "", paths: []string{`C:\b.zee`, `C:\c`}},
 	}
 	for _, r := range want {
 		if err := forwardToInstance(name, r); err != nil {
@@ -160,11 +160,11 @@ func TestPipeClientClosesBeforeAccept(t *testing.T) {
 func TestForcedEncryptOnVolume(t *testing.T) {
 	setup()
 	dir := t.TempDir()
-	v := filepath.Join(dir, "x.pcv")
+	v := filepath.Join(dir, "x.zee")
 	writeFile(t, v, []byte("pretend volume"))
 	onDropMode([]string{v}, "encrypt")
 	waitScan()
-	if mode != "encrypt" || outputFile != v+".pcv" {
+	if mode != "encrypt" || outputFile != v+".zee" {
 		t.Fatalf("mode=%q output=%q", mode, outputFile)
 	}
 	if forcedMode != "" {
@@ -183,7 +183,7 @@ func TestForcedDecryptRejectsNonVolumes(t *testing.T) {
 	}{
 		{[]string{f}, "Not a ZeeCrypt volume"},
 		{[]string{dir}, "Not a ZeeCrypt volume"},
-		{[]string{f, f + ".pcv"}, "Select one volume to decrypt"},
+		{[]string{f, f + ".zee"}, "Select one volume to decrypt"},
 	} {
 		onDropMode(c.names, "decrypt")
 		waitScan()
@@ -202,7 +202,7 @@ func TestForcedDecryptOpensVolume(t *testing.T) {
 	waitScan()
 	password = "pw"
 	work(false)
-	onDropMode([]string{f + ".pcv"}, "decrypt")
+	onDropMode([]string{f + ".zee"}, "decrypt")
 	waitScan()
 	if mode != "decrypt" || outputFile != f {
 		t.Fatalf("mode=%q output=%q", mode, outputFile)

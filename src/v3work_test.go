@@ -66,7 +66,7 @@ func TestV3WrongCredentials(t *testing.T) {
 	_, st = decrypt(t, vol, "pw", []string{other}, nil)
 	mustStatus(t, st, "password or keyfiles are incorrect")
 	os.Remove(in)
-	mustOnly(t, dir, "f.bin.pcv", "k.key", "other.key")
+	mustOnly(t, dir, "f.bin.zee", "k.key", "other.key")
 }
 
 // Every chunk is checked before it's written: a damaged second chunk leaves
@@ -82,12 +82,12 @@ func TestV3DamagedDataLeavesNothing(t *testing.T) {
 	flipByte(t, vol, fi.Size()-volume.MiB-100)
 	_, st = decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "damaged or modified")
-	mustOnly(t, dir, "f.bin.pcv")
+	mustOnly(t, dir, "f.bin.zee")
 
 	// Force decrypt still gets everything out, with a warning
 	_, st = decrypt(t, vol, "pw", nil, func() { keep = true })
 	mustStatus(t, st, "modified")
-	mustOnly(t, dir, "f.bin.pcv", "f.bin")
+	mustOnly(t, dir, "f.bin.zee", "f.bin")
 }
 
 func TestV3AppendedTailRejected(t *testing.T) {
@@ -101,7 +101,7 @@ func TestV3AppendedTailRejected(t *testing.T) {
 	f.Close()
 	_, st := decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "damaged or modified")
-	mustOnly(t, dir, "f.bin.pcv")
+	mustOnly(t, dir, "f.bin.zee")
 }
 
 func TestV3HeaderFieldsChecked(t *testing.T) {
@@ -119,7 +119,7 @@ func TestV3HeaderFieldsChecked(t *testing.T) {
 		if st == "" || st == "Completed" {
 			t.Fatalf("%q: status %q", bad, st)
 		}
-		mustOnly(t, dir, "m.bin", "m.bin.pcv")
+		mustOnly(t, dir, "m.bin", "m.bin.zee")
 	}
 }
 
@@ -146,7 +146,7 @@ func TestV3KeyfileOnlyHeaderTamperRejected(t *testing.T) {
 	writeFile(t, vol, b)
 	_, st = decrypt(t, vol, "", []string{kf}, nil)
 	mustStatus(t, st, "header has been modified")
-	mustOnly(t, dir, "s.bin.pcv", "k.key")
+	mustOnly(t, dir, "s.bin.zee", "k.key")
 }
 
 func TestV3RepairSplit(t *testing.T) {
@@ -176,4 +176,27 @@ func TestV3DeniableRoundTrip(t *testing.T) {
 	out, st := decrypt(t, vol, "pw", nil, nil)
 	mustStatus(t, st, "Completed")
 	mustContent(t, out, data)
+}
+
+// New volumes end in .zee; volumes ending in .pcv (v4.0.1 and earlier,
+// Picocrypt) still open, and decrypt to the original name
+func TestZeeExtensionAndLegacyPcv(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "f.bin")
+	data := randBytes(t, 5000)
+	writeFile(t, in, data)
+	vol, st := encrypt(t, []string{in}, "pw", nil, nil)
+	mustStatus(t, st, "Completed")
+	if filepath.Ext(vol) != ".zee" {
+		t.Fatalf("new volume is %q, want .zee", vol)
+	}
+	os.Remove(in)
+
+	legacy := filepath.Join(dir, "f.bin.pcv")
+	if err := os.Rename(vol, legacy); err != nil {
+		t.Fatal(err)
+	}
+	_, st = decrypt(t, legacy, "pw", nil, nil)
+	mustStatus(t, st, "Completed")
+	mustContent(t, in, data)
 }

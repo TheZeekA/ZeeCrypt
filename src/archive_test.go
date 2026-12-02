@@ -28,14 +28,14 @@ func TestCompressedRoundTripWithAutoUnzip(t *testing.T) {
 
 	vol, st := encrypt(t, []string{tree}, "pw", nil, func() { setCompression(2) })
 	mustStatus(t, st, "Completed")
-	if !strings.HasSuffix(vol, ".tar.zst.pcv") {
+	if !strings.HasSuffix(vol, ".tar.zst.zee") {
 		t.Fatalf("volume name %q", vol)
 	}
 	if fi, _ := os.Stat(vol); fi.Size() > int64(len(random))+200000 {
 		t.Fatalf("volume is %d bytes; text wasn't compressed", fi.Size())
 	}
 
-	extracted := strings.TrimSuffix(vol, ".tar.zst.pcv")
+	extracted := strings.TrimSuffix(vol, ".tar.zst.zee")
 	_, st = decrypt(t, vol, "pw", nil, func() { autoUnzip = true })
 	mustStatus(t, st, "Completed")
 	mustContent(t, filepath.Join(extracted, "tree", "a.txt"), text)
@@ -44,7 +44,7 @@ func TestCompressedRoundTripWithAutoUnzip(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(extracted, "tree", "empty")); err != nil || !fi.IsDir() {
 		t.Fatal("empty folder not restored")
 	}
-	if _, err := os.Stat(strings.TrimSuffix(vol, ".pcv")); !os.IsNotExist(err) {
+	if _, err := os.Stat(strings.TrimSuffix(vol, ".zee")); !os.IsNotExist(err) {
 		t.Fatal("the .tar.zst was not removed after unpacking")
 	}
 }
@@ -151,18 +151,18 @@ func TestArchiveNaming(t *testing.T) {
 	writeFile(t, b, []byte("b"))
 	onDrop([]string{a, b})
 	waitScan()
-	if !strings.HasSuffix(outputFile, ".zip.pcv") {
+	if !strings.HasSuffix(outputFile, ".zip.zee") {
 		t.Fatalf("output %q", outputFile)
 	}
 	setCompression(1)
-	if !strings.HasSuffix(outputFile, ".tar.zst.pcv") {
+	if !strings.HasSuffix(outputFile, ".tar.zst.zee") {
 		t.Fatalf("compressed output %q", outputFile)
 	}
-	if got := outputNameFromDialog(filepath.Join(dir, "backup.2026")); got != filepath.Join(dir, "backup.2026.tar.zst.pcv") {
+	if got := outputNameFromDialog(filepath.Join(dir, "backup.2026")); got != filepath.Join(dir, "backup.2026.tar.zst.zee") {
 		t.Errorf("dialog name %q", got)
 	}
 	setCompression(0)
-	if !strings.HasSuffix(outputFile, ".zip.pcv") || strings.Contains(outputFile, ".tar") {
+	if !strings.HasSuffix(outputFile, ".zip.zee") || strings.Contains(outputFile, ".tar") {
 		t.Fatalf("uncompressed output %q", outputFile)
 	}
 
@@ -173,23 +173,23 @@ func TestArchiveNaming(t *testing.T) {
 	writeFile(t, z, []byte("z"))
 	onDrop([]string{z})
 	waitScan()
-	if outputFile != z+".pcv" {
+	if outputFile != z+".zee" {
 		t.Errorf("single file output %q", outputFile)
 	}
 	setCompression(2)
-	if outputFile != z+".tar.zst.pcv" {
+	if outputFile != z+".tar.zst.zee" {
 		t.Errorf("compressed single file output %q", outputFile)
 	}
 	setCompression(1)
-	if outputFile != z+".tar.zst.pcv" {
+	if outputFile != z+".tar.zst.zee" {
 		t.Errorf("level change output %q", outputFile)
 	}
 	setCompression(0)
-	if outputFile != z+".pcv" {
+	if outputFile != z+".zee" {
 		t.Errorf("uncompressed again: output %q", outputFile)
 	}
 
-	if !isArchiveVolume("x.tar.zst.pcv") || !isArchiveVolume("x.zip.pcv") || isArchiveVolume("x.txt.pcv") {
+	if !isArchiveVolume("x.tar.zst.zee") || !isArchiveVolume("x.zip.zee") || isArchiveVolume("x.txt.zee") {
 		t.Error("isArchiveVolume")
 	}
 }
@@ -201,18 +201,18 @@ func TestCompressSingleFile(t *testing.T) {
 	writeFile(t, in, text)
 	vol, st := encrypt(t, []string{in}, "pw", nil, func() { setCompression(3); delete = true })
 	mustStatus(t, st, "Completed")
-	if vol != in+".tar.zst.pcv" {
+	if vol != in+".tar.zst.zee" {
 		t.Fatalf("volume %q", vol)
 	}
 	if fi, _ := os.Stat(vol); fi.Size() > int64(len(text))/10 {
 		t.Fatalf("volume is %d bytes for %d bytes of text", fi.Size(), len(text))
 	}
-	mustOnly(t, dir, "report.txt.tar.zst.pcv") // "Delete files" removed only the input
+	mustOnly(t, dir, "report.txt.tar.zst.zee") // "Delete files" removed only the input
 
 	_, st = decrypt(t, vol, "pw", nil, func() { autoUnzip = true; sameLevel = true })
 	mustStatus(t, st, "Completed")
 	mustContent(t, in, text)
-	mustOnly(t, dir, "report.txt.tar.zst.pcv", "report.txt")
+	mustOnly(t, dir, "report.txt.tar.zst.zee", "report.txt")
 }
 
 func TestEntryPath(t *testing.T) {
