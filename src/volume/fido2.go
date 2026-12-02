@@ -22,8 +22,10 @@ import (
 
 // FIDO2Device talks to a security key
 type FIDO2Device interface {
-	// Register creates a credential on the key (asks for a touch)
-	Register() (credentialID []byte, err error)
+	// Register creates a credential on the key (asks for a touch). If the key
+	// already holds one of 'exclude' (a key registered earlier for the same
+	// volume) it must refuse with ErrSameKey instead of registering again.
+	Register(exclude [][]byte) (credentialID []byte, err error)
 	// Secret evaluates the credential's PRF on 'salt' (asks for a touch).
 	// It returns ErrNoMatchingKey if the plugged-in key doesn't hold any of
 	// the credentials.
@@ -31,22 +33,53 @@ type FIDO2Device interface {
 }
 
 // ErrNoMatchingKey: the security key used isn't the one the volume needs
-var ErrNoMatchingKey = errors.New("this security key can't open the volume")
+var ErrNoMatchingKey = errors.New("the security key did not respond, was cancelled, or is not the right key")
+
+// ErrSameKey: the key plugged in for the backup is the one already registered
+var ErrSameKey = errors.New("that is the same security key: plug in your backup key")
+
+// Stages reported to FIDO2Password.Notify, just before the key is asked
+const (
+	FIDO2StageRegister = "register" // creating the credential (PIN and touch)
+	FIDO2StageSecret   = "secret"   // asking it for its secret (PIN and touch)
+)
 
 // FIDO2Password is a password (and keyfiles) plus a security key
 type FIDO2Password struct {
 	Password   []byte
 	KeyfileKey []byte
 	Device     FIDO2Device
+
+	// Registered is shared by the recipients of one volume that use different
+	// security keys (a main key and a backup): each Wrap adds the credential
+	// it registered, and later ones pass the list to the key so it can refuse
+	// a key that was already registered (ErrSameKey). May be nil.
+	Registered *[][]byte
+	// Notify, if set, is called with a FIDO2Stage* value just before the key
+	// is asked for a touch, so the window can say what to do. May be nil.
+	Notify func(stage string)
 }
 
 func (p FIDO2Password) Wrap(fileKey []byte, flags Flags) (Stanza, error) {
-	credID, err := p.Device.Register()
+	var exclude [][]byte
+	if p.Registered != nil {
+		exclude = *p.Registered
+	}
+	if p.Notify != nil {
+		p.Notify(FIDO2StageRegister)
+	}
+	credID, err := p.Device.Register(exclude)
 	if err != nil {
 		return Stanza{}, err
 	}
 	if len(credID) == 0 || len(credID) > 1023 {
 		return Stanza{}, errors.New("the security key returned an unusable credential")
+	}
+	if p.Registered != nil {
+		*p.Registered = append(*p.Registered, credID)
+	}
+	if p.Notify != nil {
+		p.Notify(FIDO2StageSecret)
 	}
 	prfSalt := randBytes(32)
 	_, secret, err := p.Device.Secret([][]byte{credID}, prfSalt)

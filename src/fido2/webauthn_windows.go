@@ -89,6 +89,21 @@ type credentials struct {
 	pCredentials *credential
 }
 
+// WEBAUTHN_CREDENTIAL_EX (version 1) and WEBAUTHN_CREDENTIAL_LIST: the list
+// of credentials a key must NOT already hold when registering (options v3)
+type credentialEx struct {
+	dwVersion          uint32
+	cbId               uint32
+	pbId               *byte
+	pwszCredentialType *uint16
+	dwTransports       uint32
+}
+
+type credentialList struct {
+	cCredentials  uint32
+	ppCredentials **credentialEx
+}
+
 type extension struct {
 	pwszExtensionIdentifier *uint16
 	cbExtension             uint32
@@ -226,6 +241,9 @@ func hresultError(hr uintptr) error {
 	if p, _, _ := procGetErrorName.Call(hr); p != 0 {
 		name = windows.UTF16PtrToString(*(**uint16)(unsafe.Pointer(&p))) // a static string in webauthn.dll
 	}
+	if name == "InvalidStateError" {
+		return volume.ErrSameKey // the key already holds one of the excluded credentials
+	}
 	if name == "NotAllowedError" {
 		return volume.ErrNoMatchingKey // also: timed out, or the prompt was closed
 	}
@@ -249,8 +267,10 @@ type Device struct {
 }
 
 // Register creates a (non-discoverable) ZeeCrypt credential with
-// hmac-secret on the security key
-func (d Device) Register() ([]byte, error) {
+// hmac-secret on the security key. A key that already holds one of 'exclude'
+// (registered earlier for the same volume) is refused with volume.ErrSameKey,
+// so a backup can't be the same physical key by mistake.
+func (d Device) Register(exclude [][]byte) ([]byte, error) {
 	if err := Available(); err != nil {
 		return nil, err
 	}
@@ -276,6 +296,25 @@ func (d Device) Register() ([]byte, error) {
 		dwAttestationConveyancePreference: attestationNone,
 	}
 
+	// The credentials to refuse: WEBAUTHN_CREDENTIAL_LIST is a count and an
+	// array of pointers to WEBAUTHN_CREDENTIAL_EX
+	var excl []credentialEx
+	var exclPtrs []*credentialEx
+	var exclList *credentialList
+	if len(exclude) > 0 {
+		excl = make([]credentialEx, len(exclude))
+		exclPtrs = make([]*credentialEx, len(exclude))
+		for i, id := range exclude {
+			if len(id) == 0 {
+				continue
+			}
+			excl[i] = credentialEx{dwVersion: 1, cbId: uint32(len(id)), pbId: &id[0], pwszCredentialType: utf16("public-key")}
+			exclPtrs[i] = &excl[i]
+		}
+		exclList = &credentialList{cCredentials: uint32(len(exclPtrs)), ppCredentials: &exclPtrs[0]}
+		opts.pExcludeCredentialList = unsafe.Pointer(exclList)
+	}
+
 	var att *credentialAttestation
 	hr, _, _ := procAuthenticatorMakeCredential.Call(d.HWND,
 		uintptr(unsafe.Pointer(rp)), uintptr(unsafe.Pointer(user)), uintptr(unsafe.Pointer(params)),
@@ -289,6 +328,10 @@ func (d Device) Register() ([]byte, error) {
 	runtime.KeepAlive(ext)
 	runtime.KeepAlive(&enable)
 	runtime.KeepAlive(opts)
+	runtime.KeepAlive(exclude)
+	runtime.KeepAlive(excl)
+	runtime.KeepAlive(exclPtrs)
+	runtime.KeepAlive(exclList)
 	if hr != 0 {
 		return nil, hresultError(hr)
 	}

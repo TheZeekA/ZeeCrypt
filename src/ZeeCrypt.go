@@ -2408,7 +2408,7 @@ func resetUI() {
 	passgenCopy = true
 
 	keyfile = false
-	volumeHasRecipients, volumeHasPassword, volumeHasFIDO2 = false, false, false
+	volumeHasRecipients, volumeHasPassword, volumeHasFIDO2, volumeFIDO2Keys = false, false, false, 0
 	keyfiles = nil
 	keyfileOrdered = false
 	keyfileLabel = "None selected"
