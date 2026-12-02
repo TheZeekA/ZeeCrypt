@@ -70,21 +70,45 @@ func keysBody() {
 	imgui.PopStyleVarV(1)
 
 	gap(4)
-	foldHeader("##keysmore", "Shared secrets and re-wrapping", &uiKeysMore)
+	foldHeader("##keysmore", "More: shared secrets, re-wrapping, backup security key", &uiKeysMore)
 	if uiKeysMore {
-		if identity == nil {
-			label("Open your Sharing ID to use these.", uiMuted)
-			return
-		}
 		if imgui.BeginTable("##keysadv", 2, imgui.TableFlags_SizingStretchSame|imgui.TableFlags_NoSavedSettings|imgui.TableFlags_NoClip, v2(0, 0), 0) {
 			imgui.TableNextRow(0, 0)
 			imgui.TableNextColumn()
-			sharedSecretCard()
+			if identity != nil {
+				sharedSecretCard()
+			} else {
+				needsSharingIDCard("Shared secret")
+			}
 			imgui.TableNextColumn()
-			rewrapCard()
+			if identity != nil {
+				rewrapCard()
+			} else {
+				needsSharingIDCard("Re-wrap a locked file")
+			}
+			imgui.TableNextRow(0, 0)
+			imgui.TableNextColumn()
+			backupKeyCard()
 			imgui.EndTable()
 		}
 	}
+}
+
+func needsSharingIDCard(title string) {
+	cs := cardBegin()
+	boldLabel(title, uiText)
+	label("Open your Sharing ID first.", uiMuted)
+	cardEnd(cs, uiNone, uiLine, sc(1))
+}
+
+// backupKeyCard adds a backup security key to a file that was locked with one
+func backupKeyCard() {
+	cs := cardBegin()
+	boldLabel("Add a backup security key", uiText)
+	label("For a file that was locked with one security key. Gives it a second key, so losing the first does not lose the file, without locking it again. Type the file's password in the main window first, and have the file's current key ready. Files that use keyfiles are not supported here.", uiMuted)
+	giu.Button("Add a backup key to a file...").OnClick(startAddBackupKey).Build()
+	label("Any people it was locked for keep access only if they are ticked in the main window's list. A signature on the file is removed.", uiWarn)
+	cardEnd(cs, uiNone, uiLine, sc(1))
 }
 
 // foldHeader is a full-width row that opens and closes a section

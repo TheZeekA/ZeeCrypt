@@ -38,6 +38,9 @@ var (
 	extraRecipients []keys.PublicKey // from .pub files, not saved as contacts
 	signVolumes     bool
 	useSecurityKey  bool // FIDO2 second factor with the password
+	// backupSecurityKey: also register a second (backup) security key, so
+	// losing the main one does not lose the file. On unless turned off.
+	backupSecurityKey = true
 
 	pskContact       int32 // contact picked in the shared-secret section
 	pskConfirmRemove bool  // the next click on Remove really removes it
@@ -46,6 +49,7 @@ var (
 	volumeHasRecipients bool
 	volumeHasPassword   bool
 	volumeHasFIDO2      bool
+	volumeFIDO2Keys     int // how many security keys can open the dropped volume
 
 	// The last decryption's signature, for the final status
 	lastSignature volume.SignatureStatus
@@ -148,7 +152,7 @@ func publicKeysLabel() string {
 
 // noteVolumeStanzas records what a v3 volume can be opened with, for the UI
 func noteVolumeStanzas(path string) {
-	volumeHasRecipients, volumeHasPassword, volumeHasFIDO2 = false, false, false
+	volumeHasRecipients, volumeHasPassword, volumeHasFIDO2, volumeFIDO2Keys = false, false, false, 0
 	f, err := os.Open(path)
 	if err != nil {
 		return
@@ -166,6 +170,7 @@ func noteVolumeStanzas(path string) {
 			volumeHasPassword = true
 		case s.Type == volume.StanzaFIDO2:
 			volumeHasFIDO2 = true
+			volumeFIDO2Keys++
 		}
 	}
 }

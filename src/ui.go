@@ -676,7 +676,11 @@ func securityKeyCard() {
 	}
 	cs := cardBegin()
 	boldLabel("How it works", uiText)
-	label("When you press Lock, Windows asks you to do three things. It asks again every time you open the file.", uiMuted)
+	if backupSecurityKey {
+		label("When you press Lock, Windows asks for your main key first, then for your backup key. Each one asks you to plug it in, type its PIN and touch it, then to touch it a second time. Opening the file later asks for one key, once.", uiMuted)
+	} else {
+		label("When you press Lock, Windows asks you to do three things, then asks you to touch the key a second time. Opening the file later asks once.", uiMuted)
+	}
 
 	// three steps
 	w := cs.w
@@ -702,7 +706,12 @@ func securityKeyCard() {
 	} else {
 		label("This computer can use security keys (YubiKey, Google Titan, SoloKey and other FIDO2 keys).", strengthColors[4])
 	}
-	label("Keep the key safe. If you lose it, this file can never be opened. It also needs your password, so type one in step 2.", uiWarn)
+	giu.Checkbox("Add a backup security key (recommended)", &backupSecurityKey).Build()
+	if backupSecurityKey {
+		label("Either key, with your password, opens the file. Keep the backup somewhere safe, apart from the main key. It also needs your password, so type one in step 2.", uiWarn)
+	} else {
+		label("If you lose this key, the file can never be opened. It also needs your password, so type one in step 2.", strengthColors[0])
+	}
 	cardEnd(cs, uiTint, uiAccent, sc(2))
 }
 
@@ -909,7 +918,11 @@ func openStep(n int) {
 	if volumeHasFIDO2 {
 		cs := cardBegin()
 		boldLabel("Your USB security key", uiText)
-		label("When you press Open, Windows asks you to plug it in, type its PIN and touch it.", uiMuted)
+		if volumeFIDO2Keys > 1 {
+			label("This file opens with either of "+strconv.Itoa(volumeFIDO2Keys)+" security keys. When you press Open, Windows asks you to plug one in, type its PIN and touch it.", uiMuted)
+		} else {
+			label("When you press Open, Windows asks you to plug it in, type its PIN and touch it.", uiMuted)
+		}
 		cardEnd(cs, uiNone, uiLine, sc(1))
 	}
 	if volumeHasRecipients {

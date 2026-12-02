@@ -1,8 +1,12 @@
 > History prior to the ZeeCrypt fork belongs to the original [Picocrypt](https://github.com/Picocrypt/Picocrypt) project. New entries for ZeeCrypt will be added above this note going forward.
 
-# v4.0.1 (Unreleased)
+# v4.0.1 (Released 12/03/2026)
 <ul>
 	<li>✓ Security: a legacy (Ed25519-only) signature is no longer shown under the name of a contact whose key is upgraded. Such a contact signs with Ed25519 and SLH-DSA together, so an Ed25519-only signature in their name could be forged by someone who broke Ed25519 alone (for example with a future quantum computer), which defeated the hybrid signatures. The window now says the signature can't be confirmed as from them. A genuine file signed before they upgraded shows the same message.</li>
+	<li>✓ Added: a backup security key. "Add a backup security key (recommended)" is on by default under the security key switch: lock with your main key and then a second one, and either key with the password opens the file. A key that was already registered is refused ("that is the same security key"). The file format is unchanged. If you turn the backup off, the card warns that losing the key loses the file.</li>
+	<li>✓ Added: "Add a backup security key" for existing files, in the "Lock for other people" window under "More": gives a file that was locked with one key a second key without locking it again.</li>
+	<li>✓ Changed: the security key message after a cancelled or timed-out prompt now says the key "did not respond, was cancelled, or is not the right key" instead of blaming the key.</li>
+	<li>✓ Changed: the README and Internals describe phone passkeys: use a hardware FIDO2 key.</li>
 </ul>
 
 # v4.0.0 (Released 12/02/2026): a new, simpler window

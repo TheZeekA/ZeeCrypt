@@ -62,11 +62,76 @@ func v3Identities(keyfileKey []byte) []volume.Identity {
 // testSecurityKey replaces the real security key in tests
 var testSecurityKey volume.FIDO2Device
 
+// testBackupKey is the second physical key in tests (the real one is the
+// same Windows device: the person just plugs in a different key)
+var testBackupKey volume.FIDO2Device
+
+// securityKeyFor is the device for the i-th key of a new volume (0 = main)
+func securityKeyFor(i int) volume.FIDO2Device {
+	if i == 1 && testBackupKey != nil {
+		return testBackupKey
+	}
+	return securityKey()
+}
+
 func securityKey() volume.FIDO2Device {
 	if testSecurityKey != nil {
 		return testSecurityKey
 	}
 	return fido2.Device{HWND: mainWindowHandle()}
+}
+
+// securityKeyRecipients is one security-key stanza per key: the main key, and
+// a backup key if wanted. Both wrap the same file key, so either one (with
+// the password) opens the volume. The credentials registered so far are
+// shared, so the backup can't be the same physical key by mistake.
+func securityKeyRecipients(keyfileKey []byte, backup bool) []volume.Recipient {
+	keys := 1
+	if backup {
+		keys = 2
+	}
+	var registered [][]byte
+	var rs []volume.Recipient
+	for i := 0; i < keys; i++ {
+		i := i
+		rs = append(rs, volume.FIDO2Password{
+			Password:   []byte(password),
+			KeyfileKey: keyfileKey,
+			Device:     securityKeyFor(i),
+			Registered: &registered,
+			Notify:     func(stage string) { securityKeyPrompt(i, keys, stage) },
+		})
+	}
+	return rs
+}
+
+// securityKeyPrompt says what to do at the security key, in the progress
+// window. Each key is asked twice (create its credential, then its secret).
+func securityKeyPrompt(key, keys int, stage string) {
+	popupStatus = securityKeyPromptText(key, keys, stage)
+	giu.Update()
+}
+
+// securityKeyPromptText is the instruction for one touch of the i-th of
+// 'keys' security keys
+func securityKeyPromptText(key, keys int, stage string) string {
+	var text string
+	who := "your security key"
+	if keys == 2 {
+		who = "your main security key"
+		if key == 1 {
+			who = "your BACKUP security key"
+		}
+	}
+	switch {
+	case stage == volume.FIDO2StageRegister && key == 1:
+		text = "Unplug the first key and plug in " + who + ", then enter its PIN and touch it (1 of 2)..."
+	case stage == volume.FIDO2StageRegister:
+		text = "Enter the PIN and touch " + who + " (1 of 2)..."
+	default:
+		text = "Touch " + who + " again (2 of 2)..."
+	}
+	return text
 }
 
 // v3Recipients is who a new volume is encrypted for: the password (with
@@ -75,7 +140,7 @@ func securityKey() volume.FIDO2Device {
 func v3Recipients(keyfileKey []byte) []volume.Recipient {
 	var rs []volume.Recipient
 	if useSecurityKey {
-		rs = append(rs, volume.FIDO2Password{Password: []byte(password), KeyfileKey: keyfileKey, Device: securityKey()})
+		rs = append(rs, securityKeyRecipients(keyfileKey, backupSecurityKey)...)
 	} else if password != "" || keyfileKey != nil {
 		rs = append(rs, volume.Password{Password: []byte(password), KeyfileKey: keyfileKey})
 	}
@@ -116,11 +181,14 @@ func workV3(wrapInput func(io.Reader) io.Reader) bool {
 	if mode == "decrypt" {
 		if h, err := volume.ReadHeader(fin, true); err == nil {
 			keyfile, keyfileOrdered = h.Flags.Keyfiles, h.Flags.KeyfilesOrdered
-			volumeHasRecipients, volumeHasPassword, volumeHasFIDO2 = false, false, false
+			volumeHasRecipients, volumeHasPassword, volumeHasFIDO2, volumeFIDO2Keys = false, false, false, 0
 			for _, s := range h.Stanzas {
 				volumeHasRecipients = volumeHasRecipients || isRecipientStanza(s.Type)
 				volumeHasPassword = volumeHasPassword || s.Type == volume.StanzaPassword
-				volumeHasFIDO2 = volumeHasFIDO2 || s.Type == volume.StanzaFIDO2
+				if s.Type == volume.StanzaFIDO2 {
+					volumeHasFIDO2 = true
+					volumeFIDO2Keys++
+				}
 			}
 		}
 		if _, err := fin.Seek(0, io.SeekStart); err != nil {
@@ -185,7 +253,10 @@ func workV3(wrapInput func(io.Reader) io.Reader) bool {
 	if mode == "encrypt" {
 		popupStatus = "Deriving key..."
 		if useSecurityKey {
-			popupStatus = "Touch your security key (twice)..."
+			popupStatus = "Get your security key ready: it asks for its PIN and a touch twice..."
+			if backupSecurityKey {
+				popupStatus = "Get your main and your backup security keys ready: each asks for its PIN and a touch twice..."
+			}
 		}
 		giu.Update()
 		flags := volume.Flags{
@@ -265,7 +336,7 @@ func workV3(wrapInput func(io.Reader) io.Reader) bool {
 				mainStatus = "The file is too short to be a volume"
 				mainStatusColor = RED
 			case errors.Is(err, volume.ErrNoMatchingKey):
-				mainStatus = "This security key can't open the volume"
+				mainStatus = "The security key did not respond, was cancelled, or is not the right key"
 				mainStatusColor = RED
 			default:
 				v3OtherError(err)
