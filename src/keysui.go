@@ -236,7 +236,7 @@ func createIdentity() {
 	f := dialog.File().Title("Save your identity")
 	f.SetStartDir(startDir())
 	f.SetInitFilename("my-identity.zeecrypt")
-	path, err := f.Save()
+	path, err := raised(f.Save)
 	if path == "" || err != nil {
 		return
 	}
@@ -253,6 +253,11 @@ func createIdentity() {
 	go func() {
 		defer func() { keysBusy = false; giu.Update() }()
 		id, err := keys.Generate()
+		if err == nil {
+			// New Sharing IDs start with the newest keys (ML-KEM-1024,
+			// FrodoKEM-640, SLH-DSA); the older ones stay inside it
+			err = id.Upgrade()
+		}
 		if err == nil {
 			err = id.Save(path, pw)
 		}
@@ -272,7 +277,7 @@ func openIdentity() {
 	}
 	f := dialog.File().Title("Open your identity")
 	f.SetStartDir(startDir())
-	path, err := f.Load()
+	path, err := raised(f.Load)
 	if path == "" || err != nil {
 		return
 	}
@@ -367,7 +372,7 @@ func addContact(key keys.PublicKey) {
 func addContactFromFile() {
 	f := dialog.File().Title("Choose their public key (.pub)")
 	f.SetStartDir(startDir())
-	path, err := f.Load()
+	path, err := raised(f.Load)
 	if path == "" || err != nil {
 		return
 	}
@@ -382,7 +387,7 @@ func addContactFromFile() {
 func addPublicKeyFile() {
 	f := dialog.File().Title("Choose a public key (.pub)")
 	f.SetStartDir(startDir())
-	path, err := f.Load()
+	path, err := raised(f.Load)
 	if path == "" || err != nil {
 		return
 	}
@@ -405,7 +410,7 @@ func savePublicKey() {
 	f := dialog.File().Title("Save your public key")
 	f.SetStartDir(startDir())
 	f.SetInitFilename(strings.TrimSuffix(filepath.Base(identityPath), ".zeecrypt") + ".pub")
-	path, err := f.Save()
+	path, err := raised(f.Save)
 	if path == "" || err != nil {
 		return
 	}
@@ -453,171 +458,3 @@ func upgradeIdentity() {
 	}()
 }
 
-// keysModal is the "Public keys" dialog
-func keysModal() giu.Widget {
-	return giu.Custom(func() {
-		if !showKeys {
-			return
-		}
-		giu.PopupModal("Public keys:##"+strconv.Itoa(modalId)).Flags(6|64).Layout(
-			giu.Style().SetDisabled(keysBusy).To(
-				giu.Custom(identitySection),
-				giu.Custom(securityKeySection),
-				giu.Custom(recipientsSection),
-			),
-			giu.Custom(func() {
-				if keysStatus != "" {
-					giu.Style().SetColor(giu.StyleColorText, keysStatusColor).To(giu.Label(keysStatus)).Build()
-				}
-			}),
-			giu.Style().SetDisabled(keysBusy).To(
-				giu.Button("Done").Size(100, 0).OnClick(func() {
-					giu.CloseCurrentPopup()
-					showKeys = false
-					keysPassword, keysConfirm, keysStatus = "", "", ""
-				}),
-			),
-		).Build()
-		giu.OpenPopup("Public keys:##" + strconv.Itoa(modalId))
-		giu.Update()
-	})
-}
-
-func identitySection() {
-	if identity == nil {
-		giu.Label("Your identity: none open").Build()
-		giu.Row(
-			giu.Label("Password:"),
-			giu.InputText(&keysPassword).Flags(giu.InputTextFlagsPassword).Size(180),
-		).Build()
-		giu.Row(
-			giu.Label("Confirm: "),
-			giu.InputText(&keysConfirm).Flags(giu.InputTextFlagsPassword).Size(180).Hint("only to create"),
-		).Build()
-		giu.Row(
-			giu.Button("Open...").Size(120, 0).OnClick(openIdentity),
-			giu.Tooltip("Open your identity file"),
-			giu.Button("Create new...").Size(120, 0).OnClick(createIdentity),
-			giu.Tooltip("Create a key pair, saved in a file protected by this password"),
-		).Build()
-		return
-	}
-	giu.Label("You (" + identity.Public().Kind() + "): " + identity.Public().Fingerprint()).Build()
-	giu.Tooltip("Your fingerprint covers every part of your public key: others can compare it to make sure they have your real key").Build()
-	giu.Row(
-		giu.Button("Copy key").Size(64, 0).OnClick(func() {
-			// An upgraded key is too long to paste: this is the short legacy
-			// key, which also works for people on older versions
-			setClipboard(identity.LegacyPublic().String())
-			if identity.Upgraded() {
-				setKeysStatus("Legacy public key copied (use Save .pub for the full key)", GREEN)
-			} else {
-				setKeysStatus("Public key copied", GREEN)
-			}
-		}),
-		giu.Tooltip("Copy your public key to share it (it isn't secret)"),
-		giu.Button("Save .pub").Size(64, 0).OnClick(savePublicKey),
-		giu.Tooltip("Save your public key to a file to share it"),
-		giu.Button("Close").Size(64, 0).OnClick(closeIdentity),
-		giu.Tooltip("Forget the open identity"),
-	).Build()
-	if !identity.Upgraded() {
-		giu.Button("Upgrade keys (experimental)").Size(200, 0).OnClick(upgradeIdentity).Build()
-		giu.Tooltip("Adds post-quantum keys (ML-KEM-1024, FrodoKEM, SLH-DSA). Your old keys keep working. Contacts then need your new public key file.").Build()
-	} else {
-		giu.Style().SetColor(giu.StyleColorText, YELLOW).To(giu.Label("Post-quantum keys are experimental: not yet reviewed")).Build()
-	}
-	if mode == "encrypt" {
-		giu.Checkbox("Sign as you", &signVolumes).Build()
-		giu.Tooltip("Recipients will see that you made this volume").Build()
-	}
-}
-
-// securityKeySection offers a FIDO2 key as a second factor when encrypting
-func securityKeySection() {
-	if mode != "encrypt" {
-		return
-	}
-	giu.Separator().Build()
-	giu.Checkbox("Also require a security key", &useSecurityKey).Build()
-	giu.Tooltip("A FIDO2 key (YubiKey, SoloKey, Titan, ...) with a PIN, touched when encrypting and decrypting, on top of the password").Build()
-	if useSecurityKey {
-		giu.Style().SetColor(giu.StyleColorText, YELLOW).To(
-			giu.Label("Without this key the password can't open it:"),
-			giu.Label("also encrypt to your public key as a backup"),
-		).Build()
-	}
-}
-
-func recipientsSection() {
-	giu.Separator().Build()
-	if mode == "encrypt" {
-		giu.Label("Encrypt to:").Build()
-	} else {
-		giu.Label("Contacts:").Build()
-	}
-	giu.Child().Border(true).Size(280, 110).Layout(giu.Custom(func() {
-		if identity != nil && mode == "encrypt" {
-			giu.Checkbox("You##self", &encryptToSelf).Build()
-		}
-		if identity != nil {
-			for i := 0; i < len(identity.Contacts); i++ {
-				c := identity.Contacts[i]
-				idx := strconv.Itoa(i)
-				label := c.Name
-				if c.PSK != nil {
-					label += " +secret"
-				}
-				if identity.Upgraded() && !c.Key.Upgraded() {
-					label += " (legacy key)"
-				}
-				giu.Row(
-					giu.Custom(func() {
-						if mode == "encrypt" && i < len(contactSelected) {
-							giu.Checkbox(label+"##c"+idx, &contactSelected[i]).Build()
-						} else {
-							giu.Label(label).Build()
-						}
-					}),
-					giu.Tooltip(contactTooltip(c)),
-					giu.SmallButton("x##rc"+idx).OnClick(func() {
-						identity.RemoveContact(i)
-						if i < len(contactSelected) {
-							contactSelected = append(contactSelected[:i], contactSelected[i+1:]...)
-						}
-						saveIdentity()
-					}),
-					giu.Tooltip("Remove this contact"),
-				).Build()
-			}
-		}
-		for i := 0; i < len(extraRecipients); i++ {
-			k := extraRecipients[i]
-			idx := strconv.Itoa(i)
-			giu.Row(
-				giu.Label(k.Fingerprint()),
-				giu.SmallButton("x##rx"+idx).OnClick(func() {
-					extraRecipients = append(extraRecipients[:i], extraRecipients[i+1:]...)
-				}),
-			).Build()
-		}
-	})).Build()
-
-	if identity != nil {
-		giu.Row(
-			giu.InputText(&newContactName).Size(130).Hint("Name"),
-			giu.Button("Add from clipboard").Size(140, 0).OnClick(addContactFromClipboard),
-			giu.Tooltip("Copy someone's public key, type their name, then click"),
-		).Build()
-		giu.Button("Add from a .pub file...").Size(140, 0).OnClick(addContactFromFile).Build()
-		giu.Tooltip("Upgraded public keys are shared as files. Adding an upgraded key for an existing contact upgrades them.").Build()
-		giu.Custom(sharedSecretSection).Build()
-		giu.Custom(rewrapSection).Build()
-	} else {
-		giu.Label("Open your identity to keep contacts").Build()
-	}
-	if mode == "encrypt" {
-		giu.Button("Add a .pub file...").Size(140, 0).OnClick(addPublicKeyFile).Build()
-		giu.Tooltip("Encrypt to a public key file, without adding a contact").Build()
-	}
-}

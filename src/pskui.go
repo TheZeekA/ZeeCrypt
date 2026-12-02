@@ -88,7 +88,7 @@ func exportPSK() {
 	f := dialog.File().Title("Save the shared secret to give to " + identity.Contacts[i].Name)
 	f.SetStartDir(startDir())
 	f.SetInitFilename(identity.Contacts[i].Name + ".zeesecret")
-	path, err := f.Save()
+	path, err := raised(f.Save)
 	if path == "" || err != nil {
 		return
 	}
@@ -106,7 +106,7 @@ func importPSK() {
 	}
 	f := dialog.File().Title("Choose the shared secret from " + identity.Contacts[i].Name)
 	f.SetStartDir(startDir())
-	path, err := f.Load()
+	path, err := raised(f.Load)
 	if path == "" || err != nil {
 		return
 	}
@@ -136,46 +136,6 @@ func removePSK() {
 	saveIdentity()
 }
 
-func sharedSecretSection() {
-	i, ok := selectedPSKContact()
-	if !ok {
-		return
-	}
-	giu.Separator().Build()
-	giu.Label("Shared secret with a contact (experimental):").Build()
-	names := make([]string, len(identity.Contacts))
-	for n, c := range identity.Contacts {
-		names[n] = c.Name
-	}
-	giu.Combo("##pskc", names[i], names, &pskContact).Size(180).OnChange(func() { pskConfirmRemove = false }).Build()
-	c := identity.Contacts[i]
-	if c.PSK == nil {
-		giu.Row(
-			giu.Button("Generate").Size(80, 0).OnClick(generatePSK),
-			giu.Tooltip("Make a random secret for this contact, then hand it to them"),
-			giu.Button("Import...").Size(80, 0).OnClick(importPSK),
-			giu.Tooltip("Use a secret file this contact gave you"),
-		).Build()
-	} else {
-		label := "Remove"
-		if pskConfirmRemove {
-			label = "Really remove?"
-		}
-		giu.Row(
-			giu.Button("Export...").Size(80, 0).OnClick(exportPSK),
-			giu.Tooltip("Save the secret to a file to give to this contact"),
-			giu.Button(label+"##rmpsk").Size(110, 0).OnClick(removePSK),
-			giu.Tooltip("Volumes made with it can't be opened without it"),
-		).Build()
-		giu.Label("In use: volumes to and from them need it too").Build()
-	}
-	giu.Style().SetColor(giu.StyleColorText, YELLOW).To(
-		giu.Label("Hand it over in person or on a USB stick:"),
-		giu.Label("never send it the way you send volumes."),
-		giu.Label("Without it those volumes can't be opened. Your"),
-		giu.Label("identity file holds it, so backing that up backs it up."),
-	).Build()
-}
 
 // ---------- Re-wrap ----------
 
@@ -237,14 +197,14 @@ func startRewrap() {
 	}
 	f := dialog.File().Title("Choose the volume to re-wrap")
 	f.SetStartDir(startDir())
-	in, err := f.Load()
+	in, err := raised(f.Load)
 	if in == "" || err != nil {
 		return
 	}
 	g := dialog.File().Title("Save the re-wrapped volume as")
 	g.SetStartDir(filepath.Dir(in))
 	g.SetInitFilename(strings.TrimSuffix(filepath.Base(in), filepath.Ext(in)) + ".rewrapped.pcv")
-	out, err := g.Save()
+	out, err := raised(g.Save)
 	if out == "" || err != nil {
 		return
 	}
@@ -274,12 +234,3 @@ func startRewrap() {
 	}()
 }
 
-func rewrapSection() {
-	giu.Separator().Build()
-	giu.Button("Re-wrap a volume... (experimental)").Size(240, 0).OnClick(startRewrap).Build()
-	giu.Tooltip("Gives an existing volume the ticked recipients, without re-encrypting its data. Open it with your identity or the password in the main window.").Build()
-	giu.Style().SetColor(giu.StyleColorText, YELLOW).To(
-		giu.Label("Copies of the old volume that someone already"),
-		giu.Label("holds stay open to whoever could open them."),
-	).Build()
-}
