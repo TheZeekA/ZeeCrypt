@@ -12,7 +12,7 @@ ZeeCrypt is a very small, very simple, yet very secure encryption tool that you 
 > - **Optional shared secret:** you and a contact can swap a secret in person. Files stay private even if every public-key lock were broken.
 > - **Signatures** ("this file came from me") also use a quantum-resistant method alongside the usual one.
 >
-> **Why now:** v3.1.0 was prompted by [Anthropic's announcement](https://www.malwarebytes.com/blog/ai/2026/12/can-ai-break-post-quantum-encryption-heres-what-anthropic-found) (around 1 December 2026) that one of its unreleased Claude models found a new quantum algorithm against *structured lattices*, the maths underneath the ML-KEM and ML-DSA standards. It needs a quantum computer that doesn't exist, and is far too inefficient to be a practical threat today. Anthropic and independent experts say current encryption remains safe, but it lowers long-term confidence in structured lattices. So v3.1.0 stops relying on any single kind of lock: public-key volumes can also mix in a different kind of lattice (FrodoKEM), plus a shared secret that no public-key maths can break.
+> **Why now:** ZeeCrypt 4.0 was prompted by [Anthropic's announcement](https://www.malwarebytes.com/blog/ai/2026/12/can-ai-break-post-quantum-encryption-heres-what-anthropic-found) (around 1 December 2026) that one of its unreleased Claude models found a new quantum algorithm against *structured lattices*, the maths underneath the ML-KEM and ML-DSA standards. It needs a quantum computer that doesn't exist, and is far too inefficient to be a practical threat today. Anthropic and independent experts say current encryption remains safe, but it lowers long-term confidence in structured lattices. So ZeeCrypt stops relying on any single kind of lock: public-key volumes can also mix in a different kind of lattice (FrodoKEM), plus a shared secret that no public-key maths can break.
 >
 > [Read the technical details](#quantum-details).
 
@@ -31,7 +31,7 @@ A completely redesigned window, built so anyone can use it without knowing the j
 - **Sharing IDs.** "Public keys" are now called Sharing IDs, and a new Sharing ID is created already upgraded (ML-KEM-1024, FrodoKEM-640 and SLH-DSA keys alongside the older ones). The "Lock for other people" window has the same card layout as the main window, and a **"What is a Sharing ID?"** button (in the main window and in that window) explains in plain words, with a padlock and key picture and step-by-step examples, what a Sharing ID is, how to send a file to someone, how to receive one, and why to back the file up.
 - **File pickers open in front.** "Choose a file...", "Change...", "Make one..." and every other Windows file or folder picker is brought to the front when it opens instead of sometimes appearing behind the window.
 - **Crisp text that follows Windows display scaling.** The window uses Segoe UI at its natural size and grows to fit its content; the empty window is small, and it widens to two columns once there is something to lock or open.
-- **Nothing changes about your files.** The volume format is the same as in 3.x: volumes made by 3.x open in 4.0, and volumes made by 4.0 open in 3.x (unless they use the v3.01 features, see [Compatibility](#compatibility-and-upgrading)).
+- **Nothing changes about your files.** The file format is the one ZeeCrypt already used: files you locked with earlier versions still open in 4.0 (see [Compatibility](#compatibility-and-upgrading)).
 
 <table>
 <tr>
@@ -49,27 +49,14 @@ A completely redesigned window, built so anyone can use it without knowing the j
 
 Technical details for everything above are in [Technical details](#technical-details).
 
-## What's new in v3.1.0
-Post-quantum hardening, prompted by the announcement above:
-- **Triple-hybrid public keys:** "Upgrade keys" adds ML-KEM-1024 and FrodoKEM-640 next to X25519, so an attacker must break three unrelated assumptions.
-- **Shared secrets:** a per-contact secret you hand over in person is mixed into every volume, so it stays private even if every public-key algorithm fails.
-- **Hybrid signatures:** Ed25519 together with SLH-DSA (hash-based, not lattice-based); both must verify.
-- **Re-wrap:** give an existing volume new recipients without re-encrypting it.
-- **Signed releases:** releases and updates are now signed with Ed25519.
-
-Volumes that use these features (format v3.01) can't be opened by v3.0.0, which says it needs a newer version; volumes that don't use them still open there. See [Compatibility and upgrading](#compatibility-and-upgrading) and the [Changelog](Changelog.md).
-
-## What's new in v3.0.0
-- **Public keys:** encrypt to people's public keys instead of sharing a password, with post-quantum protection (X25519 + ML-KEM-768).
-- **Signatures:** sign volumes so recipients know they came from you (Ed25519).
+## Highlights
+- **Sharing IDs and public keys:** lock files for people instead of sharing a password. Keys combine X25519 with ML-KEM; an upgraded Sharing ID adds ML-KEM-1024 and FrodoKEM-640, so an attacker would have to break three unrelated assumptions.
+- **Shared secrets:** a per-person secret you hand over in person keeps files private even if every public-key algorithm fails.
+- **Signatures:** Ed25519 together with SLH-DSA (hash-based, not lattice-based); both must verify.
 - **Security keys:** require a YubiKey or other FIDO2 key as well as the password.
-- **Stronger format:** every chunk of data is verified before it's decrypted, and comments can't be changed without detection.
+- **Re-wrap:** give an existing locked file new people without locking it again.
+- **A stronger format:** every chunk of data is verified before it is decrypted, and notes cannot be changed without detection.
 - **zstd compression**, **Explorer "Encrypt with" / "Decrypt with" entries**, and **signed updates**.
-
-Volumes made with v3.0.0 can't be opened by earlier versions; see [Compatibility and upgrading](#compatibility-and-upgrading) and the [Changelog](Changelog.md).
-
-<br>
-<p align="center"><img align="center" src="/images/screenshot.png" width="318" alt="ZeeCrypt"></p>
 
 # Downloads
 
@@ -87,12 +74,10 @@ If your antivirus flags ZeeCrypt as a virus, please report it as a false positiv
 ZeeCrypt targets Windows 11 only; it is not built or tested for macOS or Linux.
 
 ## Compatibility and upgrading
-- **v4.0.0 has a new window but the same file format as v3.1.0.** Files move freely between 3.x and 4.0. A Sharing ID created by 4.0 is upgraded, so older ZeeCrypt 3.0.0 cannot open its identity file; 3.1.0 and later can.
-- **v3.1.0 volumes that use the new post-quantum features** (upgraded keys, shared secrets, hybrid signatures) are format v3.01 and can't be opened by v3.0.0; it stops with "needs a newer ZeeCrypt". Volumes that only use v3.0.0 features stay v3.00 and open in both. Everything v3.0.0 and earlier made still opens in v3.1.0.
-- **v3.0.0 introduces a new volume format (v3).** v3.0.0 opens all your existing volumes, but volumes it creates can't be opened by v2.x or earlier. If you share volumes with someone, make sure they upgrade too.
-- **Upgrading to v2.0.0 from v1.50 or v1.51:** volumes that use keyfiles can't be opened by v2.0.0 (a security fix changed how their header is authenticated). Decrypt them with your current version *before* upgrading, then re-encrypt with v2.0.0. Password-only volumes open normally.
+- **Files you locked with earlier versions still open in ZeeCrypt 4.0.** The one exception: files from ZeeCrypt 1.50 and 1.51 that used keyfiles can't be opened (a security fix changed how their header is authenticated). Open them with the version that made them, then lock them again with 4.0.
+- **Older versions can't open everything 4.0 makes.** Files that use the newest public-key features (upgraded Sharing IDs, shared secrets, hybrid signatures) say "needs a newer ZeeCrypt" in an older version, and so does the identity file of an upgraded Sharing ID. If you share files with someone, make sure they use ZeeCrypt 4.0 too.
 - **Coming from Picocrypt:** ZeeCrypt can't open volumes made by Picocrypt or by ZeeCrypt versions before 1.50. Decrypt them with the tool that created them, then re-encrypt with ZeeCrypt.
-- See the [Changelog](Changelog.md) for everything that changed in each release.
+- See the [Changelog](Changelog.md) for what changed.
 
 # Comparison
 Here's how ZeeCrypt compares to other popular encryption tools.
@@ -143,7 +128,7 @@ For people who want more, every extra is a plain switch or button with a descrip
 			<li><strong>Cut it into smaller pieces (Split into chunks)</strong>: Choose a piece size and a unit (KiB, MiB, GiB, TiB, or total pieces). To open them, drag one piece in and the rest are recombined automatically.</li>
 			<li><strong>Lock each file separately (Recursively)</strong>: For several files or folders: every file is locked on its own, so you can open any one without the rest. Files whose locked copy already exists are skipped rather than overwritten, and a summary shows how many were skipped or failed. This is a complex feature for people who know they need it.</li>
 			<li><strong>Hide that this is a ZeeCrypt file (Deniability)</strong>: Normally a ZeeCrypt file has a recognisable header. With this on, the output looks like random bytes and no one can prove it is a ZeeCrypt file without the password. It is slower, needs you to rename the file afterwards, needs a password (keyfiles alone are not enough), cannot be used when locking for other people, and renders notes useless. If you have never heard of plausible deniability, this feature is not for you.</li>
-			<li><strong>Add a note (Comments)</strong>: Text stored with the file for anyone to read, <strong>not encrypted</strong> (it simply cannot be, by design). Use it to describe the file for the person you send it to, or to remind yourself what a backup holds without opening it. In files made with v3.0.0 or later the note is authenticated: changing it makes opening fail (though the changed text is shown until you try). Use it only for non-sensitive information.</li>
+			<li><strong>Add a note (Comments)</strong>: Text stored with the file for anyone to read, <strong>not encrypted</strong> (it simply cannot be, by design). Use it to describe the file for the person you send it to, or to remind yourself what a backup holds without opening it. The note is authenticated: changing it makes opening fail (though the changed text is shown until you try). Use it only for non-sensitive information.</li>
 		</ul>
 		When opening a file the panel has: <strong>Open it even if it looks damaged (Force decrypt)</strong> (skips safety checks to recover what it can; with repair data it recovers as much as possible), <strong>Delete the locked file after opening</strong>, <strong>Unpack the zip after opening (Auto unzip)</strong> and <strong>Put unpacked files next to the locked file (Same level)</strong>.
 	</li>
@@ -158,9 +143,9 @@ For more information on how ZeeCrypt handles cryptography, see <a href="Internal
 
 <strong>ZeeCrypt operates under the assumption that the host machine it is running on is safe and trusted. If that is not the case, no piece of software will be secure, and you will have much bigger problems to worry about. As such, ZeeCrypt is designed for the offline security of volumes and does not attempt to protect against side-channel analysis.</strong>
 
-PCC-004 (decrypt-then-verify), the last open finding from the original Picocrypt audit, is fixed in the v3 volume format (v3.0.0): each chunk of data is authenticated before it's decrypted. Volumes made with earlier versions still use the old check, which happens after decryption but before the output is saved; see [Internals](Internals.md#decrypt-then-verify-v2-volumes-only).
+PCC-004 (decrypt-then-verify), the last open finding from the original Picocrypt audit, is fixed: each chunk of data is authenticated before it's decrypted. Files made by very old versions still use the old check, which happens after decryption but before the output is saved; see [Internals](Internals.md#decrypt-then-verify-v2-volumes-only).
 
-ZeeCrypt makes no network requests on its own. The only exception is the update checker (bottom-right of the window), which only runs when you click it — it queries the GitHub Releases API and, if you choose to install an update, verifies its SHA-256 checksum and, for v3.1.0 and later releases, the release signature before replacing the running executable. Nothing is ever downloaded or applied without you explicitly clicking to do so.
+ZeeCrypt makes no network requests on its own. The only exception is the update checker (bottom-right of the window), which only runs when you click it — it queries the GitHub Releases API and, if you choose to install an update, verifies its SHA-256 checksum and the release signature before replacing the running executable. Nothing is ever downloaded or applied without you explicitly clicking to do so.
 
 # FAQ
 **Does the "Delete files" feature shred files?**
@@ -175,15 +160,15 @@ Mostly, with the caveats below. For a plain-language summary, see the box at the
 
 **Anthropic's lattice announcement.** Around 1 December 2026 [Anthropic published research](https://www.malwarebytes.com/blog/ai/2026/12/can-ai-break-post-quantum-encryption-heres-what-anthropic-found) in which an unreleased Claude model found a new *quantum* algorithm against structured lattices, the maths behind ML-KEM (key exchange) and ML-DSA (signatures). As reported, it needs a quantum computer far beyond anything that exists, is much slower than known attacks at real-world sizes, and Anthropic says it has no practical effect today; it does, however, lower long-term confidence in structured lattices. What that means here:
 
-- **ML-KEM is affected in principle; ML-DSA isn't used.** ZeeCrypt's v3.0.0 public-key suite (X25519 + ML-KEM-768) has only one quantum-resistant part, and it is the structured-lattice one. If that part fell to a quantum attacker, X25519 would fall too, and nothing would be left.
+- **ML-KEM is affected in principle; ML-DSA isn't used.** ZeeCrypt's original public-key suite (X25519 + ML-KEM-768) has only one quantum-resistant part, and it is the structured-lattice one. If that part fell to a quantum attacker, X25519 would fall too, and nothing would be left.
 - **Upgraded keys add a different kind of lock.** FrodoKEM is built on *unstructured* lattices, which the same coverage says were not weakened. SLH-DSA signatures are hash-based, not lattice-based. The coverage doesn't discuss FrodoKEM or SLH-DSA by name, so this is our reading, not Anthropic's statement.
 - **A shared secret or a password doesn't depend on any of this.** For secrets that must stay private for decades, use a password, keyfile or per-contact shared secret in addition to (or instead of) public keys.
 - **Copy now, decrypt later is the real risk.** Anyone holding a copy of a volume made with the old suite could attack it if a practical quantum attack ever appears. Re-wrap helps only for copies nobody else has.
 
 - **Password and keyfile volumes** only use symmetric cryptography (XChaCha20, Serpent, Argon2, BLAKE2b, SHA-3), which is considered resistant to quantum computers at 256-bit strength. A quantum attacker still has to guess your password, so for secrets that must last decades, use a generated password (the generator's default is 32 characters) or a keyfile.
-- **Public-key volumes** depend on post-quantum key exchange against a quantum attacker. There are four suites, and the sender automatically uses the strongest one the recipient's key supports: X25519 + ML-KEM-768 (the v3.0.0 suite); the same with a pre-shared secret; X25519 + ML-KEM-1024 + FrodoKEM-640, so an attacker must break three unrelated assumptions (for upgraded keys); and that with a pre-shared secret. All secrets feed one hash-everything key derivation, so a volume stays safe as long as any one component holds.
+- **Public-key volumes** depend on post-quantum key exchange against a quantum attacker. There are four suites, and the sender automatically uses the strongest one the recipient's key supports: X25519 + ML-KEM-768 (the original suite, for older Sharing IDs); the same with a pre-shared secret; X25519 + ML-KEM-1024 + FrodoKEM-640, so an attacker must break three unrelated assumptions (for upgraded keys); and that with a pre-shared secret. All secrets feed one hash-everything key derivation, so a volume stays safe as long as any one component holds.
 - **A pre-shared secret** (generated per contact, handed over in person or on a USB stick) keeps public-key volumes secret even if every public-key algorithm fails. For very long-lived secrets, use a password, a keyfile or a pre-shared secret.
-- **Sender signatures** use Ed25519 and, for upgraded identities, SLH-DSA (FIPS 205, hash-based) together; both must verify. A legacy Ed25519-only signature could be forged by a large quantum computer. That would fake a "signed by", not read or change your encrypted data. Updates are checked against Ed25519 (since v3.1.0) and, once the SLH-DSA release key is embedded (not yet), SLH-DSA signatures.
+- **Sender signatures** use Ed25519 and, for upgraded identities, SLH-DSA (FIPS 205, hash-based) together; both must verify. A legacy Ed25519-only signature could be forged by a large quantum computer. That would fake a "signed by", not read or change your encrypted data. Updates are checked against Ed25519 and, once the SLH-DSA release key is embedded (not yet), SLH-DSA signatures.
 - **Re-wrap** moves a volume to newer suites without re-encrypting it, but can't protect copies of the old volume that someone already holds.
 
 FrodoKEM-640 is security category 1. See [Internals.md](Internals.md) and [docs/plans/pq-hardening-design.md](docs/plans/pq-hardening-design.md).
@@ -202,10 +187,10 @@ This section explains, option by option, what the window does to your file and h
 | Password | A password stanza (type 1) | Argon2id(password) combined with the keyfile key through HKDF-SHA3, wrapping a random 32-byte file key with ChaCha20-Poly1305 |
 | **Also need my USB security key** | A FIDO2 stanza (type 3) | The same wrapping, with the key's hmac-secret output mixed in; the password alone, or the key alone, opens nothing |
 | **Lock it for other people** | One recipient stanza per person (types 2, 4, 5 or 6) | The file key is wrapped to each person's public key; the strongest suite their key supports is used automatically |
-| **Use a keyfile** | flags[1], flags[2] (order) | A hash of the keyfile(s) is mixed into the password stanza's key derivation; no keyfile hash is stored in v3 files |
+| **Use a keyfile** | flags[1], flags[2] (order) | A hash of the keyfile(s) is mixed into the password stanza's key derivation; no keyfile hash is stored in the file |
 | **Repair damage later** | flags[3] = 1 | Every chunk is Reed-Solomon encoded (128 data bytes become 136); chunks are 1 MiB - 160 bytes of data instead of 1 MiB - 32 |
 | **Hide that this is a ZeeCrypt file** | Nothing readable | The whole file is wrapped in an XChaCha20 layer keyed by Argon2id(password), so it looks like random bytes |
-| **Add a note** | Comment bytes, Reed-Solomon encoded | Stored in the clear, but covered by the header MAC since v3.0.0 |
+| **Add a note** | Comment bytes, Reed-Solomon encoded | Stored in the clear, but covered by the header MAC |
 | **Sign as you** | flags[4] = 1 (Ed25519) or 2 (Ed25519 + SLH-DSA) | An encrypted signature block after the header; see below |
 | **Make the locked file smaller** | None (the content is an archive) | A `.tar.zst` archive (zstd) is built first and is what gets encrypted |
 | **Cut it into smaller pieces** | None | The finished file is split into `name.pcv.0`, `.1`, ... |
@@ -221,7 +206,7 @@ This section explains, option by option, what the window does to your file and h
 - **Header MAC.** HMAC-SHA3-256 over the version, comments, flags and every stanza (each length-prefixed), in every level. Stanzas cannot be added, removed or reordered without detection.
 - **Why two ciphers.** In the stacked mode both XChaCha20 and Serpent would have to be broken for the data to be read, which is the point of "Extra strong". It is slower, and for most files unnecessary; Standard is not a weak mode.
 - **Maximum is a policy, not a different cipher.** The data path is identical to Extra strong. What changes is what is allowed: with Maximum chosen, `onClickStartButton` refuses to start if any chosen recipient's public key is not upgraded (it has no ML-KEM-1024 key), or if "Sign as you" is on and your own identity is not upgraded, and says which. This is deliberate, so a file is never quietly locked with a weaker public-key method than the card promised. With a password only, there are no public-key parts, so the card says Maximum then protects the file exactly like Extra strong.
-- **What the unlock screen can and cannot tell you.** A file records the cipher flags and the stanza types, not the card that was chosen. So an opened file's box says "Standard" (flags[0] = 0) or "Extra strong or higher" (flags[0] = 1), the format version (v3.00, v3.01, or an older v1.5x), repair data, and whether it is signed. Files made to hide themselves have no readable header, so their details are hidden until opened.
+- **What the unlock screen can and cannot tell you.** A file records the cipher flags and the stanza types, not the card that was chosen. So an opened file's box says "Standard" (flags[0] = 0) or "Extra strong or higher" (flags[0] = 1), whether it is in the current format or an older one, repair data, and whether it is signed. Files made to hide themselves have no readable header, so their details are hidden until opened.
 
 ## Security keys
 ZeeCrypt uses the key's `hmac-secret` extension (WebAuthn PRF) through the Windows WebAuthn API (`webauthn.dll`), so Windows shows its own plug-in, PIN and touch prompts and no driver or vendor software is needed. User verification (the PIN) is always required, because a key derives a different secret with and without it.
@@ -229,7 +214,7 @@ ZeeCrypt uses the key's `hmac-secret` extension (WebAuthn PRF) through the Windo
 When locking, ZeeCrypt registers a credential on the key (one touch) and asks it for a secret from a random 32-byte salt (a second touch). The FIDO2 stanza wraps the file key under `HKDF-SHA3-256(Argon2id(password) | keyfile key | key secret, salt = Argon2 salt, info = "zeecrypt v3 fido2 stanza")`. Its body holds the Argon2 salt, the PRF salt, the credential ID and the wrapped key. The switch in the window only reads `fido2.Available()` to tell you whether this computer supports security keys; the key itself is only touched when you press Lock or Open. It works together with hiding the file (the outer layer needs only the password). It requires a password (the window will not start without one).
 
 ## Locking for other people
-- **Sharing ID.** An identity file: your private keys, encrypted as a v3 volume with your password (Extra strong, repair data on). Your public key bundles X25519, ML-KEM-768 and Ed25519 for an older ID, and adds ML-KEM-1024, FrodoKEM-640-SHAKE and SLH-DSA-SHAKE-128s for an upgraded one. Upgraded public keys are about 20 KB (Bech32, HRP `zeecryptpq`) and are shared as `.pub` files; the short `zeecrypt1...` key still works with the older suite.
+- **Sharing ID.** An identity file: your private keys, encrypted like any locked file, with your password (Extra strong, repair data on). Your public key bundles X25519, ML-KEM-768 and Ed25519 for an older ID, and adds ML-KEM-1024, FrodoKEM-640-SHAKE and SLH-DSA-SHAKE-128s for an upgraded one. Upgraded public keys are about 20 KB (Bech32, HRP `zeecryptpq`) and are shared as `.pub` files; the short `zeecrypt1...` key still works with the older suite.
 - **New in 4.0:** "Create one..." now generates the keys and upgrades them straight away, so a new Sharing ID is always upgraded. Older Sharing IDs are unchanged and can be upgraded with "Upgrade my Sharing ID".
 - **Suites.** The sender picks the strongest suite the recipient's key supports; there is no negotiation.
 
@@ -250,7 +235,7 @@ A signed file has an encrypted signature block after the header, readable only b
 ## Repair data, hiding and notes
 - **Repair data.** Reed-Solomon with 8 extra bytes per 128 (RS(136,128)); the header's fields are always Reed-Solomon encoded field by field. Repair is attempted per chunk, fast path first.
 - **Hiding the file.** The whole volume is wrapped in a headerless XChaCha20 layer keyed by Argon2id(password), so no byte is recognisable. It requires a password, and is refused with public keys because recipients do not have the password.
-- **Notes.** Stored in the clear, Reed-Solomon encoded like the rest of the header, and, since v3.0.0, authenticated by the header MAC.
+- **Notes.** Stored in the clear, Reed-Solomon encoded like the rest of the header, and authenticated by the header MAC.
 
 ## How the new window is built
 - **Stack.** Go with [Dear ImGui](https://github.com/ocornut/imgui) through the `giu` and `imgui-go` forks, the same as before. The whole window is in `src/ui.go`; the work itself is still done by `work()` and `workV3()`, so the window only reads and sets the same settings the old one did.
@@ -262,9 +247,9 @@ A signed file has an encrypted signature block after the header, readable only b
 - **Network.** Unchanged: none, apart from the update checker when you click the version number.
 
 ## Compatibility and versions
-- **Version numbers.** The app is 4.0.0. The *file format* is unchanged from 3.1: new files are v3.00, or v3.01 when they use stanza types 4 to 6 or hybrid signatures. Files from every earlier version still open.
-- **A Sharing ID created by 4.0** is upgraded, so its identity file is format 2: ZeeCrypt 3.1.0 and later open it, 3.0.0 does not ("needs a newer ZeeCrypt"). Files locked for an upgraded Sharing ID are v3.01 and need 3.1.0 or later.
-- **Standard and Extra strong files** that use only a password, keyfiles or a security key are v3.00 and open in 3.0.0 and later.
+- **Format labels.** Files carry an internal label: `v3.00`, or `v3.01` when they use stanza types 4 to 6 or hybrid signatures. A reader accepts exactly those (and the older labels) and refuses any other with "needs a newer ZeeCrypt".
+- **A Sharing ID created by 4.0 is upgraded**, so its identity file is format 2, which older versions of ZeeCrypt cannot open. Files locked for an upgraded Sharing ID are `v3.01`, which older versions refuse the same way.
+- **Password, keyfile and security-key files** that do not use the newest public-key features are `v3.00` and open in older versions too.
 
 ## How this was checked
 - **Automated tests.** `go test ./...` (about 2.5 minutes) drives the same code the window calls: round trips for every option, damaged and tampered files, repair data, interrupted jobs and temporary-file cleanup, older-format files, public-key suites, signatures, re-wrap and security-key layouts. New tests cover the summary box (cipher, password check and tamper check follow the chosen level), the Maximum refusal, and the "what is needed to open it" logic.

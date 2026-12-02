@@ -968,7 +968,7 @@ func protectedBox() {
 		}
 		switch {
 		case strings.HasPrefix(volumeFormat, "v3"):
-			rows = append(rows, [2]string{"Format", "ZeeCrypt 3 (" + volumeFormat + ")"})
+			rows = append(rows, [2]string{"Format", "Current"})
 		default:
 			rows = append(rows, [2]string{"Format", "Older format (" + volumeFormat + ")"})
 		}
