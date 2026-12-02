@@ -122,6 +122,41 @@ func TestPipeForwarding(t *testing.T) {
 	}
 }
 
+// A client that writes and closes before the server starts accepting makes
+// ConnectNamedPipe return ERROR_NO_DATA. The request must still arrive and
+// the pipe must stay usable (it used to get stuck "busy").
+func TestPipeClientClosesBeforeAccept(t *testing.T) {
+	base, err := instancePipeName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("%s-test-early-%d", base, time.Now().UnixNano())
+	h, err := listenInstance(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := launchRequest{mode: "encrypt", paths: []string{`C:\early.txt`}}
+	if err := forwardToInstance(name, first); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan launchRequest, 4)
+	go serveInstance(h, got)
+	second := launchRequest{paths: []string{`C:\later.txt`}}
+	if err := forwardToInstance(name, second); err != nil {
+		t.Fatalf("pipe stuck after early close: %v", err)
+	}
+	for _, w := range []launchRequest{first, second} {
+		select {
+		case r := <-got:
+			if r.mode != w.mode || !reflect.DeepEqual(r.paths, w.paths) {
+				t.Errorf("received %+v, want %+v", r, w)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("request not received")
+		}
+	}
+}
+
 func TestForcedEncryptOnVolume(t *testing.T) {
 	setup()
 	dir := t.TempDir()

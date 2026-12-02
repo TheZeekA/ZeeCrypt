@@ -181,7 +181,12 @@ func serveInstance(h windows.Handle, out chan<- launchRequest) {
 	buf := make([]byte, 64*1024)
 	for {
 		err := windows.ConnectNamedPipe(h, nil)
-		if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+		// ERROR_NO_DATA: the client wrote its request and closed before we
+		// got here. The bytes are still buffered, so read them like any
+		// other request; skipping it would leave the pipe stuck closing and
+		// every later launch would get "all pipe instances are busy".
+		if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) && !errors.Is(err, windows.ERROR_NO_DATA) {
+			windows.DisconnectNamedPipe(h)
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
