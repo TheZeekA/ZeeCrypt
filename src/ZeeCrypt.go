@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"image"
 	"image/color"
 	"io"
 	"math"
@@ -48,7 +47,6 @@ import (
 	"github.com/Picocrypt/imgui-go"
 	"github.com/Picocrypt/infectious"
 	"github.com/Picocrypt/serpent"
-	"github.com/Picocrypt/zxcvbn-go"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/blake2b"
 	"golang.org/x/crypto/chacha20"
@@ -70,7 +68,7 @@ var TRANSPARENT = color.RGBA{0x00, 0x00, 0x00, 0x00}
 
 // Generic variables
 var window *giu.MasterWindow
-var version = "v3.1.0"
+var version = "v4.0.0"
 
 // Written to the 5-byte header version field. It identifies the volume format,
 // not the app release, and must stay in "vX.YY" form: decryption checks it with
@@ -332,6 +330,24 @@ func onClickStartButton() {
 		return
 	}
 
+	// "Maximum (Future-proof)" only accepts the newest public-key methods
+	if mode == "encrypt" && uiLevel == 2 {
+		for _, k := range recipients() {
+			if !k.Upgraded() {
+				mainStatus = "Maximum needs everyone's upgraded Sharing ID. Pick another strength, or ask them for their upgraded key."
+				mainStatusColor = RED
+				giu.Update()
+				return
+			}
+		}
+		if signVolumes && identity != nil && !identity.Upgraded() {
+			mainStatus = "Maximum needs your own Sharing ID to be upgraded. Upgrade it under Choose people."
+			mainStatusColor = RED
+			giu.Update()
+			return
+		}
+	}
+
 	// Keyfiles belong to the password; an identity opens a volume without them
 	if keyfile && keyfiles == nil && !(identity != nil && volumeHasRecipients) {
 		mainStatus = "Please select your keyfiles"
@@ -386,6 +402,7 @@ func onClickStartButton() {
 			oldKeyfileLabel := keyfileLabel
 			oldComments := comments
 			oldParanoid := paranoid
+			oldUILevel := uiLevel
 			oldReedsolo := reedsolo
 			oldDeniability := deniability
 			oldSplit := split
@@ -408,6 +425,7 @@ func onClickStartButton() {
 					keyfileLabel = oldKeyfileLabel
 					comments = oldComments
 					paranoid = oldParanoid
+					uiLevel = oldUILevel
 					reedsolo = oldReedsolo
 					if mode != "decrypt" {
 						deniability = oldDeniability
@@ -452,617 +470,6 @@ func onClickStartButton() {
 	}
 }
 
-// The main user interface
-func draw() {
-	if r, ok := takePendingLaunch(); ok {
-		applyLaunch(r)
-	}
-	giu.SingleWindow().Flags(524351).Layout(
-		giu.Custom(func() {
-			if giu.IsKeyReleased(giu.KeyEnter) {
-				onClickStartButton()
-				return
-			}
-			if showPassgen {
-				giu.PopupModal("Generate password:##"+strconv.Itoa(modalId)).Flags(6).Layout(
-					giu.Row(
-						giu.Label("Length:"),
-						giu.SliderInt(&passgenLength, 12, 64).Size(giu.Auto),
-					),
-					giu.Checkbox("Uppercase", &passgenUpper),
-					giu.Checkbox("Lowercase", &passgenLower),
-					giu.Checkbox("Numbers", &passgenNums),
-					giu.Checkbox("Symbols", &passgenSymbols),
-					giu.Checkbox("Copy to clipboard", &passgenCopy),
-					giu.Row(
-						giu.Button("Cancel").Size(100, 0).OnClick(func() {
-							giu.CloseCurrentPopup()
-							showPassgen = false
-						}),
-						giu.Style().SetDisabled(!(passgenUpper || passgenLower || passgenNums || passgenSymbols)).To(
-							giu.Button("Generate").Size(100, 0).OnClick(func() {
-								password = genPassword()
-								cpassword = password
-								passwordStrength = zxcvbn.PasswordStrength(password, nil).Score
-
-								giu.CloseCurrentPopup()
-								showPassgen = false
-							}),
-						),
-					),
-				).Build()
-				giu.OpenPopup("Generate password:##" + strconv.Itoa(modalId))
-				giu.Update()
-			}
-
-			if showKeyfile {
-				giu.PopupModal("Manage keyfiles:##"+strconv.Itoa(modalId)).Flags(70).Layout(
-					giu.Label("Drag and drop your keyfiles here"),
-					giu.Custom(func() {
-						if mode != "decrypt" {
-							giu.Checkbox("Require correct order", &keyfileOrdered).Build()
-							giu.Tooltip("Ordering of keyfiles will matter").Build()
-						} else if keyfileOrdered {
-							giu.Label("Correct ordering is required").Build()
-						}
-					}),
-					giu.Custom(func() {
-						if len(keyfiles) > 0 {
-							giu.Separator().Build()
-						}
-						for _, i := range keyfiles {
-							giu.Label(filepath.Base(i)).Build()
-						}
-					}),
-					giu.Row(
-						giu.Button("Clear").Size(100, 0).OnClick(func() {
-							keyfiles = nil
-							if keyfile {
-								keyfileLabel = "Keyfiles required"
-							} else {
-								keyfileLabel = "None selected"
-							}
-							modalId++
-							giu.Update()
-						}),
-						giu.Tooltip("Remove all keyfiles"),
-
-						giu.Button("Done").Size(100, 0).OnClick(func() {
-							giu.CloseCurrentPopup()
-							showKeyfile = false
-						}),
-					),
-				).Build()
-				giu.OpenPopup("Manage keyfiles:##" + strconv.Itoa(modalId))
-				giu.Update()
-			}
-
-			if showOverwrite {
-				giu.PopupModal("Warning:##"+strconv.Itoa(modalId)).Flags(6).Layout(
-					giu.Label("Output already exists. Overwrite?"),
-					giu.Row(
-						giu.Button("No").Size(100, 0).OnClick(func() {
-							giu.CloseCurrentPopup()
-							showOverwrite = false
-						}),
-						giu.Button("Yes").Size(100, 0).OnClick(func() {
-							giu.CloseCurrentPopup()
-							showOverwrite = false
-
-							showProgress = true
-							fastDecode = true
-							canCancel = true
-							modalId++
-							giu.Update()
-							go func() {
-								work(false)
-								working = false
-								showProgress = false
-								giu.Update()
-							}()
-						}),
-					),
-				).Build()
-				giu.OpenPopup("Warning:##" + strconv.Itoa(modalId))
-				giu.Update()
-			}
-
-			keysModal().Build()
-
-			if showProgress {
-				giu.PopupModal("Progress:##"+strconv.Itoa(modalId)).Flags(6|1<<0).Layout(
-					giu.Dummy(0, 0),
-					giu.Row(
-						giu.ProgressBar(progress).Size(210, 0).Overlay(progressInfo),
-						giu.Style().SetDisabled(!canCancel).To(
-							giu.Button(func() string {
-								if working {
-									return "Cancel"
-								}
-								return "..."
-							}()).Size(58, 0).OnClick(func() {
-								working = false
-								canCancel = false
-							}),
-						),
-					),
-					giu.Label(popupStatus),
-				).Build()
-				giu.OpenPopup("Progress:##" + strconv.Itoa(modalId))
-				giu.Update()
-			}
-
-			if showUpdate {
-				giu.PopupModal("Update available:##"+strconv.Itoa(modalId)).Flags(6).Layout(
-					giu.Label("ZeeCrypt "+updateVersion+" is available (you have "+version+")"),
-					giu.Dummy(0, 4),
-					giu.InputTextMultiline(&updateNotes).Flags(giu.InputTextFlagsReadOnly).Size(280, 150),
-					giu.Dummy(0, 4),
-					giu.Custom(func() {
-						if updateError != "" {
-							giu.Style().SetColor(giu.StyleColorText, RED).To(
-								giu.Label(updateError),
-							).Build()
-						}
-					}),
-					giu.Style().SetDisabled(updateApplying).To(
-						giu.Row(
-							giu.Button("Later").Size(100, 0).OnClick(func() {
-								giu.CloseCurrentPopup()
-								showUpdate = false
-							}),
-							giu.Button(func() string {
-								if updateApplying {
-									return "Updating..."
-								}
-								return "Update Now"
-							}()).Size(160, 0).OnClick(applyUpdate),
-						),
-					),
-				).Build()
-				giu.OpenPopup("Update available:##" + strconv.Itoa(modalId))
-				giu.Update()
-			}
-		}),
-
-		giu.Row(
-			giu.Label(inputLabel),
-			giu.Custom(func() {
-				bw, _ := giu.CalcTextSize("Clear")
-				p, _ := giu.GetWindowPadding()
-				bw += p * 2
-				giu.Dummy((bw+p)/-dpi, 0).Build()
-				giu.SameLine()
-				giu.Style().SetDisabled((len(allFiles) == 0 && len(onlyFiles) == 0) || scanning).To(
-					giu.Button("Clear").Size(bw/dpi, 0).OnClick(resetUI),
-					giu.Tooltip("Clear all input files and reset UI state"),
-				).Build()
-			}),
-		),
-
-		giu.Separator(),
-		giu.Style().SetDisabled((len(allFiles) == 0 && len(onlyFiles) == 0) || scanning).To(
-			giu.Label("Password:"),
-			giu.Row(
-				giu.Button(passwordStateLabel).Size(54, 0).OnClick(func() {
-					if passwordState == giu.InputTextFlagsPassword {
-						passwordState = giu.InputTextFlagsNone
-						passwordStateLabel = "Hide"
-					} else {
-						passwordState = giu.InputTextFlagsPassword
-						passwordStateLabel = "Show"
-					}
-					giu.Update()
-				}),
-				giu.Tooltip("Toggle the visibility of password entries"),
-
-				giu.Button("Clear").Size(54, 0).OnClick(func() {
-					password = ""
-					cpassword = ""
-					giu.Update()
-				}),
-				giu.Tooltip("Clear the password entries"),
-
-				giu.Button("Copy").Size(54, 0).OnClick(func() {
-					setSecretClipboard(password)
-					giu.Update()
-				}),
-				giu.Tooltip("Copy the password into your clipboard (cleared after 30 seconds)"),
-
-				giu.Button("Paste").Size(54, 0).OnClick(func() {
-					tmp := giu.Context.GetPlatform().GetClipboard()
-					password = tmp
-					if mode != "decrypt" {
-						cpassword = tmp
-					}
-					passwordStrength = zxcvbn.PasswordStrength(password, nil).Score
-					giu.Update()
-				}),
-				giu.Tooltip("Paste a password from your clipboard"),
-
-				giu.Style().SetDisabled(mode == "decrypt").To(
-					giu.Button("Create").Size(54, 0).OnClick(func() {
-						showPassgen = true
-						modalId++
-						giu.Update()
-					}),
-				),
-				giu.Tooltip("Generate a cryptographically secure password"),
-			),
-			giu.Row(
-				giu.InputText(&password).Flags(passwordState).Size(302/dpi).OnChange(func() {
-					passwordStrength = zxcvbn.PasswordStrength(password, nil).Score
-					giu.Update()
-				}),
-				giu.Custom(func() {
-					c := giu.GetCanvas()
-					p := giu.GetCursorScreenPos()
-					col := color.RGBA{
-						uint8(0xc8 - 31*passwordStrength),
-						uint8(0x4c + 31*passwordStrength), 0x4b, 0xff,
-					}
-					if password == "" || mode == "decrypt" {
-						col = TRANSPARENT
-					}
-					path := p.Add(image.Pt(
-						int(math.Round(-20*float64(dpi))),
-						int(math.Round(12*float64(dpi))),
-					))
-					c.PathArcTo(path, 6*dpi, -math.Pi/2, math.Pi*(.4*float32(passwordStrength)-.1), -1)
-					c.PathStroke(col, false, 2)
-				}),
-			),
-
-			giu.Dummy(0, 0),
-			giu.Style().SetDisabled(password == "" || mode == "decrypt").To(
-				giu.Label("Confirm password:"),
-				giu.Row(
-					giu.InputText(&cpassword).Flags(passwordState).Size(302/dpi),
-					giu.Custom(func() {
-						c := giu.GetCanvas()
-						p := giu.GetCursorScreenPos()
-						col := color.RGBA{0x4c, 0xc8, 0x4b, 0xff}
-						if cpassword != password {
-							col = color.RGBA{0xc8, 0x4c, 0x4b, 0xff}
-						}
-						if password == "" || cpassword == "" || mode == "decrypt" {
-							col = TRANSPARENT
-						}
-						path := p.Add(image.Pt(
-							int(math.Round(-20*float64(dpi))),
-							int(math.Round(12*float64(dpi))),
-						))
-						c.PathArcTo(path, 6*dpi, 0, 2*math.Pi, -1)
-						c.PathStroke(col, false, 2)
-					}),
-				),
-			),
-
-			giu.Dummy(0, 0),
-			giu.Style().SetDisabled(mode == "decrypt" && !keyfile && !deniability).To(
-				giu.Row(
-					giu.Label("Keyfiles:"),
-					giu.Button("Edit").Size(54, 0).OnClick(func() {
-						showKeyfile = true
-						modalId++
-						giu.Update()
-					}),
-					giu.Tooltip("Manage keyfiles to use for "+(func() string {
-						if mode != "decrypt" {
-							return "encryption"
-						}
-						return "decryption"
-					}())),
-
-					giu.Style().SetDisabled(mode == "decrypt").To(
-						giu.Button("Create").Size(54, 0).OnClick(func() {
-							f := dialog.File().Title("Choose where to save the keyfile")
-							f.SetStartDir(func() string {
-								if len(onlyFiles) > 0 {
-									return filepath.Dir(onlyFiles[0])
-								}
-								return filepath.Dir(onlyFolders[0])
-							}())
-							f.SetInitFilename("keyfile-" + strconv.Itoa(int(time.Now().Unix())) + ".bin")
-							file, err := f.Save()
-							if file == "" || err != nil {
-								return
-							}
-
-							fout, err := os.Create(file)
-							if err != nil {
-								mainStatus = "Failed to create keyfile"
-								mainStatusColor = RED
-								giu.Update()
-								return
-							}
-							data := make([]byte, 32)
-							if n, err := rand.Read(data); err != nil || n != 32 {
-								panic(errors.New("fatal crypto/rand error"))
-							}
-							n, errW := fout.Write(data)
-							errC := fout.Close()
-							if errW != nil || errC != nil || n != 32 {
-								os.Remove(file) // a short keyfile would be weaker than intended
-								mainStatus = "Failed to write keyfile"
-								mainStatusColor = RED
-								giu.Update()
-								return
-							}
-							mainStatus = "Ready"
-							mainStatusColor = NEUTRAL
-							giu.Update()
-							return
-						}),
-						giu.Tooltip("Generate a cryptographically secure keyfile"),
-					),
-					giu.Style().SetDisabled(true).To(
-						giu.InputText(&keyfileLabel).Size(giu.Auto),
-					),
-				),
-			),
-
-			giu.Dummy(0, 0),
-			giu.Custom(func() {
-				label := publicKeysLabel()
-				giu.Row(
-					giu.Label("Public keys:"),
-					giu.Button("Edit##keys").Size(54, 0).OnClick(func() {
-						showKeys = true
-						modalId++
-						giu.Update()
-					}),
-					giu.Tooltip("Encrypt to people's public keys and sign, or open a volume with your identity"),
-					giu.Style().SetDisabled(true).To(
-						giu.InputText(&label).Size(giu.Auto),
-					),
-				).Build()
-			}),
-		),
-
-		giu.Separator(),
-		giu.Style().SetDisabled(mode != "decrypt" && (!hasCredentials() || (password != cpassword)) || deniability).To(
-			giu.Style().SetDisabled(mode == "decrypt" && (comments == "" || comments == "Comments are corrupted")).To(
-				giu.Label(commentsLabel),
-				giu.InputText(&comments).Size(giu.Auto).Flags(func() giu.InputTextFlags {
-					if commentsDisabled {
-						return giu.InputTextFlagsReadOnly
-					} else if deniability {
-						comments = ""
-					}
-					return giu.InputTextFlagsNone
-				}()),
-				giu.Custom(func() {
-					if !commentsDisabled {
-						giu.Tooltip("Note: comments are not encrypted or tamper-protected!").Build()
-					}
-				}),
-			),
-		),
-		giu.Style().SetDisabled(!hasCredentials() || (mode == "encrypt" && password != cpassword)).To(
-			giu.Label("Advanced:"),
-			giu.Custom(func() {
-				if mode != "decrypt" {
-					giu.Row(
-						giu.Checkbox("Paranoid mode", &paranoid),
-						giu.Tooltip("Provides the highest level of security attainable"),
-						giu.Dummy(-170, 0),
-						giu.Style().SetDisabled(recursively).To(
-							giu.Combo("##compress", compressLevels[compressLevel], compressLevels, &compressLevel).Size(150).OnChange(func() {
-								setCompression(compressLevel)
-							}),
-							giu.Tooltip("Compress into a .tar.zst archive (opens in Windows 11 Explorer and 7-Zip)"),
-						),
-					).Build()
-
-					giu.Row(
-						giu.Checkbox("Reed-Solomon", &reedsolo),
-						giu.Tooltip("Prevent file corruption with erasure coding"),
-						giu.Dummy(-170, 0),
-						giu.Checkbox("Delete files", &delete),
-						giu.Tooltip("Delete the input files after encryption"),
-					).Build()
-
-					giu.Row(
-						giu.Checkbox("Deniability", &deniability),
-						giu.Tooltip("Warning: only use this if you know what it does! Requires a password"),
-						giu.Dummy(-170, 0),
-						giu.Style().SetDisabled(!(len(allFiles) > 1 || len(onlyFolders) > 0)).To(
-							giu.Checkbox("Recursively", &recursively).OnChange(func() {
-								setCompression(0)
-							}),
-							giu.Tooltip("Warning: only use this if you know what it does!"),
-						),
-					).Build()
-
-					giu.Row(
-						giu.Checkbox("Split into chunks:", &split),
-						giu.Tooltip("Split the output file into smaller chunks"),
-						giu.Dummy(-170, 0),
-						giu.InputText(&splitSize).Size(86/dpi).Flags(2).OnChange(func() {
-							split = splitSize != ""
-						}),
-						giu.Tooltip("Choose the chunk size"),
-						giu.Combo("##splitter", splitUnits[splitSelected], splitUnits, &splitSelected).Size(68),
-						giu.Tooltip("Choose the chunk units"),
-					).Build()
-				} else {
-					giu.Row(
-						giu.Style().SetDisabled(deniability).To(
-							giu.Checkbox("Force decrypt", &keep),
-							giu.Tooltip("Override security measures when decrypting"),
-						),
-						giu.Dummy(-170, 0),
-						giu.Checkbox("Delete volume", &delete),
-						giu.Tooltip("Delete the volume after a successful decryption"),
-					).Build()
-
-					giu.Row(
-						giu.Style().SetDisabled(!isArchiveVolume(inputFile)).To(
-							giu.Checkbox("Auto unzip", &autoUnzip).OnChange(func() {
-								if !autoUnzip {
-									sameLevel = false
-								}
-							}),
-							giu.Tooltip("Extract the .zip or .tar.zst after decryption (may overwrite files)"),
-						),
-						giu.Dummy(-170, 0),
-						giu.Style().SetDisabled(!autoUnzip).To(
-							giu.Checkbox("Same level", &sameLevel),
-							giu.Tooltip("Extract the contents to the same folder as the volume"),
-						),
-					).Build()
-				}
-			}),
-
-			giu.Style().SetDisabled(recursively).To(
-				giu.Label("Save output as:"),
-				giu.Custom(func() {
-					w, _ := giu.GetAvailableRegion()
-					bw, _ := giu.CalcTextSize("Change")
-					p, _ := giu.GetWindowPadding()
-					bw += p * 2
-					dw := w - bw - p
-					giu.Style().SetDisabled(true).To(
-						giu.InputText(func() *string {
-							tmp := ""
-							if outputFile == "" {
-								return &tmp
-							}
-							tmp = filepath.Base(outputFile)
-							if split {
-								tmp += ".*"
-							}
-							if recursively {
-								tmp = "(multiple values)"
-							}
-							return &tmp
-						}()).Size(dw / dpi / dpi).Flags(16384),
-					).Build()
-
-					giu.SameLine()
-					giu.Button("Change").Size(bw/dpi, 0).OnClick(func() {
-						f := dialog.File().Title("Choose where to save the output. Don't include extensions")
-						f.SetStartDir(func() string {
-							if len(onlyFiles) > 0 {
-								return filepath.Dir(onlyFiles[0])
-							}
-							return filepath.Dir(onlyFolders[0])
-						}())
-
-						// Prefill the filename
-						tmp := strings.TrimSuffix(filepath.Base(outputFile), ".pcv")
-						f.SetInitFilename(strings.TrimSuffix(tmp, filepath.Ext(tmp)))
-						if mode == "encrypt" && usesArchive() {
-							f.SetInitFilename("encrypted-" + strconv.Itoa(int(time.Now().Unix())))
-						}
-
-						// Get the chosen file path
-						file, err := f.Save()
-						if file == "" || err != nil {
-							return
-						}
-						outputFile = outputNameFromDialog(file)
-						mainStatus = "Ready"
-						mainStatusColor = NEUTRAL
-						giu.Update()
-					}).Build()
-					giu.Tooltip("Save the output with a custom name and path").Build()
-				}),
-			),
-
-			giu.Dummy(0, 0),
-			giu.Separator(),
-			giu.Dummy(0, 0),
-			giu.Button(func() string {
-				if !recursively {
-					return startLabel
-				}
-				return "Process"
-			}()).Size(giu.Auto, 34).OnClick(onClickStartButton),
-			giu.Custom(func() {
-				if mainStatus != "Ready" {
-					giu.Style().SetColor(giu.StyleColorText, mainStatusColor).To(
-						giu.Label(mainStatus),
-					).Build()
-					return
-				}
-				if requiredFreeSpace > 0 {
-					multiplier := 1
-					if usesArchive() { // need a temporary archive
-						multiplier++
-					}
-					if deniability {
-						multiplier++
-					}
-					if split {
-						multiplier++
-					}
-					if recombine {
-						multiplier++
-					}
-					if autoUnzip {
-						multiplier++
-					}
-					giu.Style().SetColor(giu.StyleColorText, NEUTRAL).To(
-						giu.Label("Ready (ensure >" + sizeify(requiredFreeSpace*int64(multiplier)) + " of disk space is free)"),
-					).Build()
-				} else {
-					giu.Style().SetColor(giu.StyleColorText, NEUTRAL).To(
-						giu.Label("Ready"),
-					).Build()
-				}
-			}),
-		),
-
-		giu.Dummy(0, 2),
-		giu.Custom(func() {
-			label := version
-			labelColor := NEUTRAL
-			switch {
-			case updateApplying:
-				label = "Updating..."
-			case updateChecking:
-				label = "Checking for updates..."
-			case updateAvailable:
-				label = "Update available: " + updateVersion
-				labelColor = GREEN
-			case updateError != "":
-				label = updateError
-				labelColor = RED
-			}
-
-			// Right-align on its own line: measure the label, then move the
-			// cursor so it ends flush with the window's right edge. This
-			// mirrors giu's own Align(AlignRight) math, applied by hand
-			// because Align has a documented bug that skips Selectable.
-			w, _ := giu.CalcTextSize(label)
-			availW, _ := giu.GetAvailableRegion()
-			padW, _ := giu.GetWindowPadding()
-			pos := giu.GetCursorPos()
-			giu.SetCursorPos(image.Pt(int(availW+2*padW-w), pos.Y))
-
-			giu.Style().SetColor(giu.StyleColorText, labelColor).To(
-				giu.Selectable(label).OnClick(func() {
-					if updateChecking || updateApplying {
-						return
-					}
-					if updateAvailable {
-						showUpdate = true
-						modalId++
-						giu.Update()
-					} else {
-						checkForUpdates()
-					}
-				}),
-			).Build()
-		}),
-
-		giu.Custom(func() {
-			window.SetSize(int(318*dpi), giu.GetCursorPos().Y+1)
-		}),
-	)
-}
 
 func onDrop(names []string) {
 	if showKeyfile {
@@ -1237,6 +644,7 @@ func onDrop(names []string) {
 					fin.Close()
 					giu.Update()
 				} else {
+					volumeFormat = string(tmp)
 					// Read comments from file and check for corruption
 					tmp = make([]byte, 15)
 					if n, err := fin.Read(tmp); err != nil || n != 15 {
@@ -1291,6 +699,9 @@ func onDrop(names []string) {
 					}
 
 					// Update UI and variables according to flags
+					volumeParanoid = flags[0] == 1
+					volumeRS = flags[3] == 1
+					volumeSigned = flags[4] == 1 && strings.HasPrefix(volumeFormat, "v3")
 					if flags[1] == 1 {
 						keyfile = true
 						keyfileLabel = "Keyfiles required"
@@ -3006,6 +2417,11 @@ func resetUI() {
 	commentsLabel = "Comments:"
 	commentsDisabled = false
 
+	uiLevel = 0
+	uiMore = false
+	uiKeyDone = false
+	volumeFormat, volumeParanoid, volumeRS, volumeSigned = "", false, false, false
+
 	paranoid = false
 	reedsolo = false
 	deniability = false
@@ -3540,7 +2956,7 @@ func setLightTheme() {
 	style.SetColor(imgui.StyleColorTextDisabled, imgui.Vec4{X: 0.55, Y: 0.55, Z: 0.58, W: 1.00})
 	style.SetColor(imgui.StyleColorWindowBg, imgui.Vec4{X: 0.98, Y: 0.98, Z: 0.99, W: 1.00})
 	style.SetColor(imgui.StyleColorChildBg, imgui.Vec4{X: 0.95, Y: 0.95, Z: 0.97, W: 1.00})
-	style.SetColor(imgui.StyleColorPopupBg, imgui.Vec4{X: 1.00, Y: 1.00, Z: 1.00, W: 0.98})
+	style.SetColor(imgui.StyleColorPopupBg, imgui.Vec4{X: 1.00, Y: 1.00, Z: 1.00, W: 1.00})
 	style.SetColor(imgui.StyleColorBorder, imgui.Vec4{X: 0.80, Y: 0.80, Z: 0.83, W: 1.00})
 	style.SetColor(imgui.StyleColorBorderShadow, imgui.Vec4{X: 0.00, Y: 0.00, Z: 0.00, W: 0.00})
 	style.SetColor(imgui.StyleColorFrameBg, imgui.Vec4{X: 0.93, Y: 0.93, Z: 0.95, W: 1.00})
@@ -3917,11 +3333,17 @@ func main() {
 	}
 
 	// Create the main window
-	window = giu.NewMasterWindow("ZeeCrypt "+version[1:], 318, 535, giu.MasterWindowFlagsNotResizable)
+	window = giu.NewMasterWindow("ZeeCrypt "+version[1:], uiEmptyWidth, 600, giu.MasterWindowFlagsNotResizable)
 
 	// Switch from giu's default dark theme to a light theme
 	setLightTheme()
 	window.SetBgColor(color.RGBA{0xfa, 0xfa, 0xfb, 0xff})
+	// Segoe UI at its natural size is crisp; scaling the bundled font down made it fuzzy
+	if dir := os.Getenv("WINDIR"); dir != "" {
+		if b, err := os.ReadFile(filepath.Join(dir, "Fonts", "segoeui.ttf")); err == nil {
+			giu.SetDefaultFontFromBytes(b, 16)
+		}
+	}
 
 	// Start the dialog module
 	dialog.Init()

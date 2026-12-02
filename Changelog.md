@@ -1,5 +1,17 @@
 > History prior to the ZeeCrypt fork belongs to the original [Picocrypt](https://github.com/Picocrypt/Picocrypt) project. New entries for ZeeCrypt will be added above this note going forward.
 
+# v4.0.0 (Unreleased): a new, simpler window
+<ul>
+	<li>✓ Changed: the whole window is redesigned for people who do not know the jargon. Two columns, numbered steps, a plain-language description under every option, and no cut-off text or hidden tooltips.</li>
+	<li>✓ Changed: the security key is now one switch ("Also need my USB security key") with a short Plug in, PIN, Touch explanation, instead of a setting inside the public keys dialog.</li>
+	<li>✓ Added: strength levels. Standard, Extra strong (the old Paranoid mode) and Maximum (Future-proof), which also requires everyone you lock for to have an upgraded Sharing ID. A live "What protects this file" box shows the cipher, password check, tamper check and public-key methods in use, and the Unlock screen shows how a file was protected.</li>
+	<li>✓ Added: a "What is a Sharing ID?" button that explains Sharing IDs in plain words (the padlock and key, sending and receiving a file, backing up). The "Lock for other people" window now uses the same card layout as the rest of the window.</li>
+	<li>✓ Fixed: Windows file and folder pickers could open behind the window; they are now brought to the front.</li>
+	<li>✓ Added: "Choose a file..." and "Choose a folder..." buttons, a one-click "Make one for me" password, and a password strength bar.</li>
+	<li>✓ Changed: public keys are called Sharing IDs, and a new Sharing ID is created upgraded (ML-KEM-1024 + FrodoKEM-640 + SLH-DSA).</li>
+	<li>✓ Format: unchanged. Volumes made by 3.x open in 4.0 and the other way round.</li>
+</ul>
+
 # v3.1.0 (Released 12/02/2026): post-quantum hardening (EXPERIMENTAL, not yet independently reviewed)
 <ul>
 	<li>✓ Added: shared secrets. Two people who have exchanged a secret in person or on a USB stick can mix it into public-key encryption (generate, export, import and remove it per contact). The volume then stays secret even if every public-key algorithm fails. The secret never appears in the volume, and a wrong or missing one fails exactly like a wrong key. It lives in your identity file, so backing that up backs it up.</li>
