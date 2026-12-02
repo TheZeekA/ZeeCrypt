@@ -68,7 +68,7 @@ var TRANSPARENT = color.RGBA{0x00, 0x00, 0x00, 0x00}
 
 // Generic variables
 var window *giu.MasterWindow
-var version = "v4.0.0"
+var version = "v4.0.1"
 
 // Written to the 5-byte header version field. It identifies the volume format,
 // not the app release, and must stay in "vX.YY" form: decryption checks it with
