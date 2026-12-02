@@ -20,6 +20,8 @@ func TestStructLayout(t *testing.T) {
 		"WEBAUTHN_COSE_CREDENTIAL_PARAMETERS":            {unsafe.Sizeof(coseCredentialParameters{}), 16},
 		"WEBAUTHN_CREDENTIAL":                            {unsafe.Sizeof(credential{}), 24},
 		"WEBAUTHN_CREDENTIALS":                           {unsafe.Sizeof(credentials{}), 16},
+		"WEBAUTHN_CREDENTIAL_EX":                         {unsafe.Sizeof(credentialEx{}), 32},
+		"WEBAUTHN_CREDENTIAL_LIST":                       {unsafe.Sizeof(credentialList{}), 16},
 		"WEBAUTHN_EXTENSION":                             {unsafe.Sizeof(extension{}), 24},
 		"WEBAUTHN_EXTENSIONS":                            {unsafe.Sizeof(extensions{}), 16},
 		"WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS": {unsafe.Sizeof(makeCredentialOptions{}), 96},
