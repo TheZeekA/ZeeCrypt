@@ -45,6 +45,9 @@ func isV3Volume(path string) bool {
 // user entered. 'keyfileKey' is nil without keyfiles. The open identity goes
 // first: trying it is instant, while a password costs an Argon2 run.
 func v3Identities(keyfileKey []byte) []volume.Identity {
+	if volumeIsCNSA {
+		return cnsaIdentities(keyfileKey)
+	}
 	var ids []volume.Identity
 	if identity != nil {
 		ids = append(ids, identity.Opener())
@@ -138,6 +141,9 @@ func securityKeyPromptText(key, keys int, stage string) string {
 // keyfiles, and the security key if chosen) if one was entered, and the
 // chosen public keys
 func v3Recipients(keyfileKey []byte) []volume.Recipient {
+	if cnsaMode {
+		return cnsaRecipients(keyfileKey)
+	}
 	var rs []volume.Recipient
 	if useSecurityKey {
 		rs = append(rs, securityKeyRecipients(keyfileKey, backupSecurityKey)...)
@@ -182,9 +188,10 @@ func workV3(wrapInput func(io.Reader) io.Reader) bool {
 		if h, err := volume.ReadHeader(fin, true); err == nil {
 			keyfile, keyfileOrdered = h.Flags.Keyfiles, h.Flags.KeyfilesOrdered
 			volumeHasRecipients, volumeHasPassword, volumeHasFIDO2, volumeFIDO2Keys = false, false, false, 0
+			volumeIsCNSA = h.Flags.CNSA
 			for _, s := range h.Stanzas {
 				volumeHasRecipients = volumeHasRecipients || isRecipientStanza(s.Type)
-				volumeHasPassword = volumeHasPassword || s.Type == volume.StanzaPassword
+				volumeHasPassword = volumeHasPassword || s.Type == volume.StanzaPassword || s.Type == volume.StanzaCNSAPass
 				if s.Type == volume.StanzaFIDO2 {
 					volumeHasFIDO2 = true
 					volumeFIDO2Keys++
@@ -264,10 +271,15 @@ func workV3(wrapInput func(io.Reader) io.Reader) bool {
 			Keyfiles:        keyfileKey != nil,
 			KeyfilesOrdered: keyfileKey != nil && keyfileOrdered,
 			ReedSolomon:     reedsolo,
+			CNSA:            cnsaMode,
 		}
 		var signer *volume.Signer
 		if signVolumes && identity != nil {
-			signer = identity.Signer()
+			if cnsaMode {
+				signer = identity.CNSASigner()
+			} else {
+				signer = identity.Signer()
+			}
 		}
 		err = volume.Encrypt(fout, wrapInput(fin), v3Recipients(keyfileKey), volume.EncryptOptions{
 			Comments:  comments,

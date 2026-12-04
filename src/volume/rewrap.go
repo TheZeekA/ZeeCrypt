@@ -61,6 +61,9 @@ func Rewrap(w io.Writer, r io.Reader, ids []Identity, recipients []Recipient, op
 		}
 		stanzas = append(stanzas, s)
 	}
+	if err := checkModeStanzas(flags.CNSA, stanzas); err != nil {
+		return res, errors.New("the new recipients don't match the volume's mode (CNSA 2.0 or standard)")
+	}
 	res.Version = formatVersion(flags, stanzas)
 	if _, err := writeHeader(w, res.Version, h.Comments, flags, h.HKDFSalt, stanzas, k); err != nil {
 		return res, err

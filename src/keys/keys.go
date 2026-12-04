@@ -52,6 +52,10 @@ const (
 	// written in; an identity that hasn't been upgraded is still written as
 	// format 1, which v3.0.0 reads
 	currentFormat = 2
+
+	// cnsaFormat is the identity file format with CNSA 2.0 keys or contacts
+	// (see cnsa.go); it is the newest format this version reads
+	cnsaFormat = 3
 )
 
 // ErrNewerFormat means a key or identity file was made by a newer ZeeCrypt
@@ -243,6 +247,10 @@ type Identity struct {
 	frodo     *volume.FrodoPrivateKey
 	frodoPub  *volume.FrodoPublicKey
 	slh       *slhdsa.PrivateKey
+
+	// CNSA 2.0 keys and contacts (cnsa.go), independent of the keys above
+	cnsa         *cnsaKeys
+	CNSAContacts []CNSAContact
 }
 
 // Generate creates a new identity (legacy keys; see Upgrade)
@@ -341,6 +349,13 @@ func (id *Identity) TrustedSigners() []volume.TrustedSigner {
 	ts := []volume.TrustedSigner{{Name: "you", Key: id.Public().Ed25519, SLH: id.Public().SLH}}
 	for _, c := range id.Contacts {
 		ts = append(ts, volume.TrustedSigner{Name: c.Name, Key: c.Key.Ed25519, SLH: c.Key.SLH})
+	}
+	// CNSA 2.0 mode signers are identified by their ML-DSA-87 key alone
+	if id.cnsa != nil {
+		ts = append(ts, volume.TrustedSigner{Name: "you", MLDSA: id.CNSAPublic().MLDSA})
+	}
+	for _, c := range id.CNSAContacts {
+		ts = append(ts, volume.TrustedSigner{Name: c.Name, MLDSA: c.Key.MLDSA})
 	}
 	return ts
 }
@@ -471,6 +486,9 @@ func (id *Identity) marshal() []byte {
 			format = currentFormat
 		}
 	}
+	if id.cnsa != nil || len(id.CNSAContacts) > 0 {
+		format = cnsaFormat
+	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "# ZeeCrypt identity\n# format: %d\n# created: %s\n", format, id.Created.Format(time.RFC3339))
 	if format == 1 {
@@ -484,6 +502,17 @@ func (id *Identity) marshal() []byte {
 		slh, _ := id.slh.MarshalBinary()
 		pq := append(append(append([]byte{}, id.mlkem1024.Bytes()...), id.frodoSeed...), slh...)
 		fmt.Fprintf(&b, "%s\n", encode(secretPQHRP, pq))
+	}
+	if id.cnsa != nil {
+		seed := append(id.cnsa.kem.Bytes(), id.cnsa.dsaSeed[:]...)
+		fmt.Fprintf(&b, "%s\n", encode(secretCNSAHRP, seed))
+	}
+	for _, c := range id.CNSAContacts {
+		psk := "-"
+		if c.PSK != nil {
+			psk = EncodePSK(c.PSK)
+		}
+		fmt.Fprintf(&b, "contactcnsa: %s %s %s\n", c.Key, psk, c.Name)
 	}
 	for _, c := range id.Contacts {
 		if c.PSK == nil && !c.Key.Upgraded() {
@@ -517,7 +546,7 @@ func unmarshal(data []byte) (*Identity, error) {
 			if err != nil || n < 1 {
 				return nil, errDamaged
 			}
-			if n > currentFormat {
+			if n > cnsaFormat {
 				return nil, fmt.Errorf("this identity file is %w", ErrNewerFormat)
 			}
 		case strings.HasPrefix(line, "#"):
@@ -546,6 +575,38 @@ func unmarshal(data []byte) (*Identity, error) {
 			if err := id.parseExtension(b); err != nil {
 				return nil, err
 			}
+		case strings.HasPrefix(line, secretCNSAHRP+"1"):
+			if id == nil || id.cnsa != nil {
+				return nil, errDamaged
+			}
+			hrp, b, err := decode(line)
+			if err != nil || hrp != strings.ToLower(secretCNSAHRP) {
+				return nil, errDamaged
+			}
+			if err := id.parseCNSASecret(b); err != nil {
+				return nil, err
+			}
+		case strings.HasPrefix(line, "contactcnsa: "):
+			if id == nil {
+				return nil, errDamaged
+			}
+			rest := strings.TrimPrefix(line, "contactcnsa: ")
+			keyStr, rest, ok1 := strings.Cut(rest, " ")
+			pskStr, name, ok2 := strings.Cut(rest, " ")
+			if !ok1 || !ok2 {
+				return nil, errDamaged
+			}
+			key, err := ParseCNSAPublicKey(keyStr)
+			if err != nil {
+				return nil, err
+			}
+			c := CNSAContact{Name: name, Key: key}
+			if pskStr != "-" {
+				if c.PSK, err = ParsePSK(pskStr); err != nil {
+					return nil, errDamaged
+				}
+			}
+			id.CNSAContacts = append(id.CNSAContacts, c)
 		case strings.HasPrefix(line, "contact: "):
 			if id == nil {
 				return nil, errDamaged

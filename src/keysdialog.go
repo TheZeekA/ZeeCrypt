@@ -89,6 +89,8 @@ func keysBody() {
 			imgui.TableNextRow(0, 0)
 			imgui.TableNextColumn()
 			backupKeyCard()
+			imgui.TableNextColumn()
+			cnsaKeysCard()
 			imgui.EndTable()
 		}
 	}
@@ -172,6 +174,15 @@ func sharingIDCard() {
 
 func peopleCard() {
 	cs := cardBegin()
+	if mode == "encrypt" && cnsaMode {
+		// CNSA 2.0 mode locks for CNSA keys, not Sharing IDs: they live in the
+		// CNSA keys card under More
+		boldLabel("Who can open it", uiText)
+		label("Government (CNSA 2.0) is selected. It locks files for CNSA keys, not for the Sharing IDs below. Open \"More\" to choose people.", uiMuted)
+		label(strconv.Itoa(len(chosenCNSARecipients()))+" chosen", uiText)
+		cardEnd(cs, uiNone, uiLine, sc(1))
+		return
+	}
 	if mode == "encrypt" {
 		boldLabel("Who can open it", uiText)
 	} else {

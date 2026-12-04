@@ -68,7 +68,7 @@ var TRANSPARENT = color.RGBA{0x00, 0x00, 0x00, 0x00}
 
 // Generic variables
 var window *giu.MasterWindow
-var version = "v4.1.0"
+var version = "v4.2.0"
 
 // Written to the 5-byte header version field. It identifies the volume format,
 // not the app release, and must stay in "vX.YY" form: decryption checks it with
@@ -124,7 +124,7 @@ var releasePublicKey = "ZP2CdV+Yx1mH6Z5l4GHzudcHKSZjNI9wF6bLmygSaoI="
 // embeds it can only be trusted through Ed25519 alone: that is unavoidable,
 // and the reason to ship it while Ed25519 is still safe. Key custody and
 // rotation: see src/README.md.
-var releaseSLHDSAKey = ""
+var releaseSLHDSAKey = "EMpEm4t9Pe6l4vAP2lRBANHsh/PuJGPV7iKN+a2+FRajLgkyw/bvIgbvs3+5apjZ"
 
 // signaturesRequired: updates must come with a release signature
 func signaturesRequired() bool {
@@ -330,6 +330,16 @@ func onClickStartButton() {
 		return
 	}
 
+	// CNSA 2.0 mode only offers what its algorithms can do
+	if mode == "encrypt" && cnsaMode {
+		if msg := cnsaProblem(); msg != "" {
+			mainStatus = msg
+			mainStatusColor = RED
+			giu.Update()
+			return
+		}
+	}
+
 	// "Maximum (Future-proof)" only accepts the newest public-key methods
 	if mode == "encrypt" && uiLevel == 2 {
 		for _, k := range recipients() {
@@ -403,6 +413,7 @@ func onClickStartButton() {
 			oldComments := comments
 			oldParanoid := paranoid
 			oldUILevel := uiLevel
+			oldCNSA := cnsaMode
 			oldReedsolo := reedsolo
 			oldDeniability := deniability
 			oldSplit := split
@@ -426,6 +437,7 @@ func onClickStartButton() {
 					comments = oldComments
 					paranoid = oldParanoid
 					uiLevel = oldUILevel
+					cnsaMode = oldCNSA
 					reedsolo = oldReedsolo
 					if mode != "decrypt" {
 						deniability = oldDeniability
@@ -2409,6 +2421,7 @@ func resetUI() {
 
 	keyfile = false
 	volumeHasRecipients, volumeHasPassword, volumeHasFIDO2, volumeFIDO2Keys = false, false, false, 0
+	volumeIsCNSA = false
 	keyfiles = nil
 	keyfileOrdered = false
 	keyfileLabel = "None selected"
@@ -2418,6 +2431,7 @@ func resetUI() {
 	commentsDisabled = false
 
 	uiLevel = 0
+	cnsaMode = false
 	uiMore = false
 	uiKeyDone = false
 	volumeFormat, volumeParanoid, volumeRS, volumeSigned = "", false, false, false

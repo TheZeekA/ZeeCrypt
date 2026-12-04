@@ -92,6 +92,40 @@ info = "zeecrypt v3 suite N: <components>"       (N = 4, 5, 6, exact strings in 
 
 **Libraries.** X25519, ML-KEM-768/1024 and ChaCha20-Poly1305 from Go's standard library and `golang.org/x/crypto`; FrodoKEM-640-SHAKE and SLH-DSA from Cloudflare's `circl` v1.6.5, pinned in `go.mod`. FrodoKEM-640 is security category 1: no maintained Go implementation of FrodoKEM-976/1344, Classic McEliece or HQC was available at category 3 or 5 when this was written. A stronger third KEM would be a new suite ID.
 
+# CNSA 2.0 mode (v3.02)
+**Experimental, unaudited, and not a validated module.** An algorithm-compliant mode: every primitive is one the NSA's CNSA 2.0 suite names, and anything else is refused. It does not make ZeeCrypt FIPS 140-3 validated, and nothing in the app or docs may call it approved or certified. The list of algorithms was taken from the published framework and has not been checked against the NSA's current FAQ or CNSSP 15 (see `docs/plans/cnsa2-mode.md`).
+
+The layout is v3's, so every size is unchanged. The version label is `v3.02`; v3.0.0 and the v3.01 builds refuse it with "needs a newer ZeeCrypt". The mode is implied by the version label, which the header MAC covers, so it is not a flag byte.
+
+| Part | CNSA 2.0 mode | Standard |
+| ---- | ------------- | -------- |
+| Data | AES-256-CTR, IV = chunk index (8, big endian) \| 0^8, key from the file key | XChaCha20 (+ Serpent-CTR) |
+| Chunk tag | HMAC-SHA-384 truncated to 32 bytes over `i \| last \| ciphertext` | BLAKE2b-256 / HMAC-SHA3-256 |
+| Subkeys | HKDF-SHA-384 (file key, header salt) | HKDF-SHA3-256 |
+| Header MAC | HMAC-SHA-384 truncated to 32 bytes | HMAC-SHA3-256 |
+| Key wrapping | AES-256-GCM, zero nonce (single-use key), stanza type as associated data | ChaCha20-Poly1305 |
+| Signed digest | SHA-384 over the chunk tags | SHA3-256 |
+
+Serpent ("Extra strong") is not allowed: a v3.02 header with `flags[0] = 1` is refused.
+
+**Stanzas** (types 7 to 9; a v3.02 volume may hold only these, and a v3.00/v3.01 volume may not hold them, so modes never mix; `ReadHeader` refuses either as a damaged header):
+
+| Type | Suite | Body |
+| ---- | ----- | ---- |
+| 7 | ML-KEM-1024 alone | ML-KEM-1024 ciphertext (1568) \| wrapped file key (32 + 16) = 1616 |
+| 8 | ML-KEM-1024 + pre-shared secret | same layout as 7 |
+| 9 | Password (+ keyfiles): PBKDF2-HMAC-SHA-512 | salt (32) \| iterations (4, big endian) \| wrapped file key (48) = 84 |
+
+Combiner for 7 and 8: HKDF-SHA-384 with `ikm = lp(shared secrets)`, `salt = SHA-384("zeecrypt v3 cnsa combiner" | stanza type | lp(ciphertext, recipient key))` and `info` naming the suite (`src/volume/cnsa.go`). It is the same hash-everything construction as suites 4 to 6, with SHA-384, and is not hybrid: if ML-KEM-1024 fell, a stanza 7 would too. Stanza 8 keeps the volume secret in that case, as long as the shared secret stays secret.
+
+Stanza 9: `PBKDF2-HMAC-SHA-512(password, salt, iterations, 64)` is joined with the keyfile key (32 zero bytes without keyfiles) and run through HKDF-SHA-384 (salt = the stanza salt, `info` = the suite name) to the wrap key. New stanzas use 3,000,000 iterations (about one second on a current core). A reader refuses a count below 600,000 or above 50,000,000 without running it: the floor stops a crafted stanza weakening the wrap, the ceiling stops one hanging the app. **PBKDF2 is far cheaper to attack on a GPU than Argon2id**; a CNSA 2.0 mode volume wants a long password, and the app says so.
+
+**Signatures.** ML-DSA-87 alone (`flags[4] = 1` means ML-DSA-87 in a v3.02 volume). The block is AES-256-GCM sealed, padded to a multiple of 32 bytes and Reed-Solomon encoded like the hybrid block: suite byte 3 \| public key (2592) \| signature (4627). The signed message is `"zeecrypt v3 signature suite 3" | lp(public key) | header MAC | SHA-384(chunk tags)`, with the context string `"zeecrypt v3 sender signature"`. A signer is shown by name only if their ML-DSA-87 key is a contact's.
+
+**Keys.** A separate key set in the identity file (format 3; older versions refuse it): ML-KEM-1024 seed (64) and ML-DSA-87 seed (32) on one `ZEECRYPT-SECRET-KEY-CNSA-1…` line, and `contactcnsa:` lines (`<public key> <shared secret or -> <name>`). The public key is Bech32 with HRP `zeecryptcnsa`: version (1) \| ML-KEM-1024 key (1568) \| ML-DSA-87 key (2592), shared as a file. It is independent of the standard keys, so adding it changes no existing key, fingerprint or contact; identity files without it are written exactly as before. The identity file itself is still protected with Argon2id and Serpent: it is a key store, not a CNSA 2.0 mode volume.
+
+**Not in this mode:** FIDO2 security keys (their hmac-secret is SHA-256 based), hiding the file (its layer is ChaCha20 and Argon2id), Serpent. **Not implemented:** LMS/XMSS release signatures. CNSA 2.0 names LMS for signing software and firmware; release signatures stay Ed25519 + SLH-DSA, because no maintained Go LMS implementation was available and a hand-written one would be a larger risk than the algorithm choice.
+
 # Upgraded identities
 An identity is upgraded by generating ML-KEM-1024, FrodoKEM-640 and SLH-DSA-SHAKE-128s key pairs beside the existing keys, which are kept, so old volumes still open and the legacy public key still works for the legacy suites. An **upgraded public key** is Bech32 with HRP `zeecryptpq`, payload: version byte (1) | X25519 (32) | Ed25519 (32) | ML-KEM-768 (1184) | ML-KEM-1024 (1568) | FrodoKEM-640 (9616) | SLH-DSA (32), about 20 KB of text, so it is shared as a `.pub` file; parsing caps the input at 128 KiB and checks the exact decoded length. A newer key version is refused as "made by a newer version".
 
