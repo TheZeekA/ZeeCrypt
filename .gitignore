@@ -25,3 +25,6 @@ go.work
 go.work.sum
 
 TODO
+
+# Private signing keys never go in the repo
+*.key

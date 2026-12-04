@@ -1,5 +1,16 @@
 > History prior to the ZeeCrypt fork belongs to the original [Picocrypt](https://github.com/Picocrypt/Picocrypt) project. New entries for ZeeCrypt will be added above this note going forward.
 
+# v4.2.0 (Released 12/04/2026): Government (CNSA 2.0) strength level (EXPERIMENTAL, not independently reviewed)
+<ul>
+	<li>✓ Added: a fourth strength card, "Government (CNSA 2.0)", that uses only the algorithms in the US NSA's CNSA 2.0 list: AES-256 (CTR) with HMAC-SHA-384 on every block, HKDF-SHA-384, ML-KEM-1024 for people, ML-DSA-87 for signatures and PBKDF2-HMAC-SHA-512 for passwords. Files are labelled <code>v3.02</code>; older versions refuse them with "needs a newer ZeeCrypt". Opening one needs no setting.</li>
+	<li>✓ Added: CNSA keys. "Choose people", "More" has a CNSA 2.0 keys card: create your ML-KEM-1024 + ML-DSA-87 keys, save a key file, add people from their key files, and use a shared secret per person. Identity files that hold CNSA keys are format 3 and can't be opened by older versions; identity files without them are written exactly as before.</li>
+	<li>✓ Changed: re-wrap refuses new recipients from the other mode, so a file can't end up holding both standard and CNSA 2.0 stanzas. A reader refuses a mixed file as damaged.</li>
+	<li>⚠ This is an algorithm-compliant mode, not a certified or validated product, and it has had no outside review. The algorithm list was checked against NSA's CNSA 2.0 advisory (Sep 2022) and FAQ (Dec 2024); those documents do not mention HMAC, HKDF or PBKDF2, so the key derivation and MAC choices are not confirmed by them. PBKDF2 is easier to attack than Argon2id, so use a long password. No security key, hidden-file mode or Extra strong in this mode.</li>
+	<li>⚠ Not done: LMS/XMSS release signatures (CNSA 2.0 names them for software signing; release signatures stay Ed25519 + SLH-DSA). See <code>docs/plans/cnsa2-mode.md</code>.</li>
+	<li>🔒 Updates: this build embeds the SLH-DSA release key. This release is signed with Ed25519 only, because earlier builds cannot check an SLH-DSA signature. Every release after it must carry both signatures, or the updater refuses it.</li>
+	<li>✓ Format: standard (v3.00 and v3.01) files are unchanged and still open everywhere they did.</li>
+</ul>
+
 # v4.1.0 (Released 12/03/2026)
 <ul>
 	<li>✓ Changed: locked files now end in <code>.zee</code> instead of <code>.pcv</code> (for example <code>photo.jpg.zee</code>, <code>photo.jpg.zee.0</code> when split). Files ending in <code>.pcv</code> still open, and the file format is unchanged.</li>

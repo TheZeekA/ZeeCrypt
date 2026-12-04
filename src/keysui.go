@@ -96,7 +96,8 @@ func chosenRecipients() []volume.Recipient {
 // (any suite)
 func isRecipientStanza(t byte) bool {
 	switch t {
-	case volume.StanzaRecipient, volume.StanzaRecipientPSK, volume.StanzaPQ, volume.StanzaPQPSK:
+	case volume.StanzaRecipient, volume.StanzaRecipientPSK, volume.StanzaPQ, volume.StanzaPQPSK,
+		volume.StanzaCNSAKEM, volume.StanzaCNSAKEMPSK:
 		return true
 	}
 	return false
@@ -108,7 +109,7 @@ func hasCredentials() bool {
 		return true
 	}
 	if mode == "encrypt" {
-		return len(recipients()) > 0
+		return recipientCount() > 0
 	}
 	return identity != nil && volumeHasRecipients
 }
@@ -128,7 +129,7 @@ func publicKeysLabel() string {
 		}
 	}
 	var s string
-	switch n := len(recipients()); {
+	switch n := recipientCount(); {
 	case n == 0:
 		s = "None"
 	case n == 1 && encryptToSelf:
@@ -153,6 +154,7 @@ func publicKeysLabel() string {
 // noteVolumeStanzas records what a v3 volume can be opened with, for the UI
 func noteVolumeStanzas(path string) {
 	volumeHasRecipients, volumeHasPassword, volumeHasFIDO2, volumeFIDO2Keys = false, false, false, 0
+	volumeIsCNSA = false
 	f, err := os.Open(path)
 	if err != nil {
 		return
@@ -162,11 +164,12 @@ func noteVolumeStanzas(path string) {
 	if err != nil {
 		return
 	}
+	volumeIsCNSA = h.Flags.CNSA
 	for _, s := range h.Stanzas {
 		switch {
 		case isRecipientStanza(s.Type):
 			volumeHasRecipients = true
-		case s.Type == volume.StanzaPassword:
+		case s.Type == volume.StanzaPassword || s.Type == volume.StanzaCNSAPass:
 			volumeHasPassword = true
 		case s.Type == volume.StanzaFIDO2:
 			volumeHasFIDO2 = true
@@ -182,6 +185,12 @@ func signatureStatus(s volume.SignatureStatus) (string, color.RGBA) {
 	switch {
 	case !s.Signed:
 		return "Completed", GREEN
+	case !s.Valid && s.CNSA:
+		return "Completed, but its signature FAILED (ML-DSA-87 didn't verify): don't trust who sent it", RED
+	case s.CNSA && s.Name != "":
+		return "Completed (signed by " + s.Name + ", ML-DSA-87)", GREEN
+	case s.CNSA:
+		return "Completed (signed by unknown " + volume.SigningFingerprintCNSA(s.MLDSAKey) + ", ML-DSA-87)", YELLOW
 	case !s.Valid && s.Hybrid:
 		return "Completed, but its signature FAILED (one of two didn't verify): don't trust who sent it", RED
 	case !s.Valid:
@@ -318,13 +327,14 @@ func useIdentity(id *keys.Identity, path, pw string) {
 	identity, identityPath, identityPassword = id, path, pw
 	keysPassword, keysConfirm = "", ""
 	contactSelected = make([]bool, len(id.Contacts))
+	cnsaSelected = make([]bool, len(id.CNSAContacts))
 	encryptToSelf = true
 	giu.Update()
 }
 
 func closeIdentity() {
 	identity, identityPath, identityPassword = nil, "", ""
-	contactSelected = nil
+	contactSelected, cnsaSelected = nil, nil
 	encryptToSelf, signVolumes = false, false
 	setKeysStatus("", NEUTRAL)
 }

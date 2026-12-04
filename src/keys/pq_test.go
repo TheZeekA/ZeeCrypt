@@ -307,9 +307,10 @@ func TestUnmarshalFormatsAndJunk(t *testing.T) {
 	id := mustUpgraded(t)
 	good := string(id.marshal())
 	// A newer format is refused with a message that says why
-	newer := strings.Replace(good, "# format: 2", "# format: 3", 1)
+	// (format 3 is the CNSA 2.0 format since v4.2, so format 4 is the next unknown one)
+	newer := strings.Replace(good, "# format: 2", "# format: 4", 1)
 	if _, err := unmarshal([]byte(newer)); !errors.Is(err, ErrNewerFormat) {
-		t.Fatalf("format 3: %v", err)
+		t.Fatalf("format 4: %v", err)
 	}
 	for name, text := range map[string]string{
 		"bad format":     strings.Replace(good, "# format: 2", "# format: x", 1),

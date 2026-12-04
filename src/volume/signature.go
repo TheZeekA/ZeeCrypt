@@ -34,12 +34,14 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"encoding/base32"
 	"hash"
 	"io"
 	"strings"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 	"github.com/cloudflare/circl/sign/slhdsa"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/hkdf"
@@ -68,8 +70,25 @@ var (
 	hybridUnits = (hybridSeal + 31) / 32
 )
 
+// CNSA 2.0 mode (v3.02, flags[4] = 1): suite (1) | ML-DSA-87 public key
+// (2592) | ML-DSA-87 signature (4627), sealed with AES-256-GCM and padded and
+// Reed-Solomon encoded like the hybrid block. The signature covers
+//
+//	"zeecrypt v3 signature suite 3" | lp(public key) | header MAC | SHA-384(every chunk tag)
+const (
+	sigSuiteMLDSA   byte = 3
+	cnsaSigPlain         = 1 + mldsa87.PublicKeySize + mldsa87.SignatureSize
+	cnsaSigSeal          = cnsaSigPlain + 16
+	cnsaSigUnits         = (cnsaSigSeal + 31) / 32
+	cnsaSigAAD           = "signature suite 3"
+	mldsaContextString   = "zeecrypt v3 sender signature"
+)
+
 // sigBlockSize is the signature block's size on disk
 func sigBlockSize(f Flags) int {
+	if f.CNSA {
+		return cnsaSigUnits * 96
+	}
 	if f.HybridSig {
 		return hybridUnits * 96
 	}
@@ -81,9 +100,13 @@ func sigBlockSize(f Flags) int {
 type Signer struct {
 	Key ed25519.PrivateKey
 	SLH *slhdsa.PrivateKey
+	// MLDSA signs CNSA 2.0 mode volumes (and only those); Key and SLH are
+	// not used with it
+	MLDSA *mldsa87.PrivateKey
 }
 
 func (s *Signer) hybrid() bool { return s != nil && s.SLH != nil }
+func (s *Signer) cnsa() bool   { return s != nil && s.MLDSA != nil }
 
 // TrustedSigner is a known sender. SLH is the sender's SLH-DSA public key
 // (nil for a legacy contact who only has an Ed25519 key).
@@ -91,6 +114,8 @@ type TrustedSigner struct {
 	Name string
 	Key  ed25519.PublicKey
 	SLH  []byte
+	// MLDSA is the sender's ML-DSA-87 public key, for CNSA 2.0 mode volumes
+	MLDSA []byte
 }
 
 // SignatureStatus is what Decrypt found
@@ -106,6 +131,10 @@ type SignatureStatus struct {
 	// (hybrid), set only when Valid
 	Key    ed25519.PublicKey
 	SLHKey []byte
+	// CNSA: an ML-DSA-87 signature on a CNSA 2.0 mode volume; MLDSAKey is the
+	// signer's public key (when Valid). Key and SLHKey are not set.
+	CNSA     bool
+	MLDSAKey []byte
 	// Name is the TrustedSigner's name, if the key is a trusted one (only
 	// when Valid)
 	Name string
@@ -134,6 +163,12 @@ func SigningFingerprint(ed ed25519.PublicKey, slh []byte) string {
 	return FingerprintV2("signing", ed, slh)
 }
 
+// SigningFingerprintCNSA identifies a CNSA 2.0 mode signer by their ML-DSA-87
+// public key
+func SigningFingerprintCNSA(mldsaPub []byte) string {
+	return FingerprintV2("cnsa signing", mldsaPub)
+}
+
 // FingerprintV2 is a 128-bit fingerprint over every part given, labelled and
 // length-prefixed so no two different sets of parts collide
 func FingerprintV2(label string, parts ...[]byte) string {
@@ -155,7 +190,12 @@ func groupBase32(b []byte) string {
 
 type tagHasher struct{ h hash.Hash }
 
-func newTagHasher() *tagHasher      { return &tagHasher{sha3.New256()} }
+func newTagHasher(cnsa bool) *tagHasher {
+	if cnsa {
+		return &tagHasher{sha512.New384()}
+	}
+	return &tagHasher{sha3.New256()}
+}
 func (t *tagHasher) add(tag []byte) { t.h.Write(tag) }
 func (t *tagHasher) sum() []byte    { return t.h.Sum(nil) }
 
@@ -176,7 +216,17 @@ func signedMessageHybrid(edPub, slhPub, mac, tagsHash []byte) []byte {
 // the same key
 var slhContext = []byte("zeecrypt v3 sender signature")
 
+func signedMessageCNSA(pub, mac, tagsHash []byte) []byte {
+	msg := []byte("zeecrypt v3 signature suite 3")
+	msg = append(msg, lp(pub)...)
+	msg = append(msg, mac...)
+	return append(msg, tagsHash...)
+}
+
 func sigKey(k keys) []byte {
+	if k.cnsa {
+		return hkdf384(k.header, nil, "zeecrypt v3 signature block", 32)
+	}
 	key := make([]byte, 32)
 	// derived from the header key so it's bound to the same file key
 	if _, err := io.ReadFull(hkdf.New(sha3.New256, k.header, nil, []byte("zeecrypt v3 signature block")), key); err != nil {
@@ -193,7 +243,23 @@ func rsUnits(padded []byte) []byte {
 	return out
 }
 
+func (s *Signer) signCNSA(k keys, mac, tagsHash []byte) ([]byte, error) {
+	pub := s.MLDSA.Public().(*mldsa87.PublicKey).Bytes()
+	sig := make([]byte, mldsa87.SignatureSize)
+	if err := mldsa87.SignTo(s.MLDSA, signedMessageCNSA(pub, mac, tagsHash), []byte(mldsaContextString), true, sig); err != nil {
+		return nil, err
+	}
+	plain := append(append([]byte{sigSuiteMLDSA}, pub...), sig...)
+	sealed := gcmSeal(sigKey(k), plain, cnsaSigAAD)
+	padded := make([]byte, cnsaSigUnits*32)
+	copy(padded, sealed)
+	return rsUnits(padded), nil
+}
+
 func (s *Signer) sign(k keys, mac, tagsHash []byte) ([]byte, error) {
+	if k.cnsa {
+		return s.signCNSA(k, mac, tagsHash)
+	}
 	aead, err := chacha20poly1305.New(sigKey(k))
 	if err != nil {
 		return nil, err
@@ -244,6 +310,9 @@ func decodeUnits(raw []byte) []byte {
 func checkSignature(h *Header, k keys, tagsHash []byte, trusted []TrustedSigner) SignatureStatus {
 	if !h.Flags.Signed {
 		return SignatureStatus{}
+	}
+	if h.Flags.CNSA {
+		return checkSignatureCNSA(h, k, tagsHash, trusted)
 	}
 	st := SignatureStatus{Signed: true, Hybrid: h.Flags.HybridSig}
 	padded := decodeUnits(h.sigBlock)
@@ -311,6 +380,35 @@ func checkSignature(h *Header, k keys, tagsHash []byte, trusted []TrustedSigner)
 	st.Valid, st.Key, st.SLHKey = true, edPub, append([]byte{}, slhPubBytes...)
 	for _, t := range trusted {
 		if t.Key.Equal(edPub) && len(t.SLH) == slhPubSize && subtle.ConstantTimeCompare(t.SLH, slhPubBytes) == 1 {
+			st.Name = t.Name
+			break
+		}
+	}
+	return st
+}
+
+func checkSignatureCNSA(h *Header, k keys, tagsHash []byte, trusted []TrustedSigner) SignatureStatus {
+	st := SignatureStatus{Signed: true, CNSA: true}
+	padded := decodeUnits(h.sigBlock)
+	if len(padded) < cnsaSigSeal {
+		return st
+	}
+	plain, ok := gcmOpen(sigKey(k), padded[:cnsaSigSeal], cnsaSigAAD)
+	if !ok || len(plain) != cnsaSigPlain || plain[0] != sigSuiteMLDSA {
+		return st
+	}
+	pubBytes := plain[1 : 1+mldsa87.PublicKeySize]
+	sig := plain[1+mldsa87.PublicKeySize:]
+	var pub mldsa87.PublicKey
+	if pub.UnmarshalBinary(pubBytes) != nil {
+		return st
+	}
+	if !mldsa87.Verify(&pub, signedMessageCNSA(pubBytes, h.MAC, tagsHash), []byte(mldsaContextString), sig) {
+		return st
+	}
+	st.Valid, st.MLDSAKey = true, append([]byte{}, pubBytes...)
+	for _, t := range trusted {
+		if len(t.MLDSA) == len(pubBytes) && subtle.ConstantTimeCompare(t.MLDSA, pubBytes) == 1 {
 			st.Name = t.Name
 			break
 		}

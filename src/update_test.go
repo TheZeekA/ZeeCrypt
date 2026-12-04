@@ -10,12 +10,14 @@ import (
 )
 
 func TestVerifyUpdate(t *testing.T) {
-	defer func(old string) { releasePublicKey = old }(releasePublicKey)
+	// This test covers the Ed25519-only path, so the embedded SLH-DSA key is
+	// cleared; the hybrid path is TestVerifyUpdateHybrid.
+	defer func(a, b string) { releasePublicKey, releaseSLHDSAKey = a, b }(releasePublicKey, releaseSLHDSAKey)
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	sum := sha256.Sum256([]byte("new exe"))
 	sig := releasesig.Sign(priv, "ZeeCrypt.exe", "2.2.0", sum[:])
 
-	releasePublicKey = ""
+	releasePublicKey, releaseSLHDSAKey = "", ""
 	if verifyUpdate(nil, "2.2.0", sum[:]) != nil {
 		t.Fatal("without a release key, updates must not need a signature")
 	}

@@ -102,6 +102,9 @@ type Flags struct {
 	// HybridSig (with Signed): the signature block holds Ed25519 and SLH-DSA
 	// signatures (flags[4] = 2, needs version v3.01)
 	HybridSig bool
+	// CNSA is CNSA 2.0 mode (format v3.02, see cnsa.go). It isn't stored in the
+	// flag bytes: the version says it. flags[4] = 1 then means ML-DSA-87.
+	CNSA bool
 }
 
 func (f Flags) bytes() []byte {
@@ -111,14 +114,14 @@ func (f Flags) bytes() []byte {
 			b[i] = 1
 		}
 	}
-	if f.Signed && f.HybridSig {
+	if f.Signed && f.HybridSig && !f.CNSA {
 		b[4] = 2
 	}
 	return b
 }
 
 func flagsFrom(b []byte) Flags {
-	return Flags{b[0] == 1, b[1] == 1, b[2] == 1, b[3] == 1, b[4] >= 1, b[4] == 2}
+	return Flags{Paranoid: b[0] == 1, Keyfiles: b[1] == 1, KeyfilesOrdered: b[2] == 1, ReedSolomon: b[3] == 1, Signed: b[4] >= 1, HybridSig: b[4] == 2}
 }
 
 // Stanza types
@@ -133,7 +136,7 @@ const (
 )
 
 // knownStanza reports whether this version understands a stanza type
-func knownStanza(t byte) bool { return t >= StanzaPassword && t <= StanzaPQPSK }
+func knownStanza(t byte) bool { return t >= StanzaPassword && t <= StanzaCNSAPass }
 
 // stanzaNeedsExt reports whether a stanza type needs format v3.01
 func stanzaNeedsExt(t byte) bool { return t > StanzaFIDO2 }
@@ -210,6 +213,14 @@ func rsDecode(rs *infectious.FEC, data []byte) ([]byte, error) {
 
 type keys struct {
 	header, cipher, serpent, chunkMAC []byte
+	cnsa                              bool
+}
+
+func deriveKeysFor(cnsa bool, fileKey, hkdfSalt []byte) keys {
+	if cnsa {
+		return deriveKeysCNSA(fileKey, hkdfSalt)
+	}
+	return deriveKeys(fileKey, hkdfSalt)
 }
 
 func deriveKeys(fileKey, hkdfSalt []byte) keys {
@@ -229,6 +240,9 @@ func deriveKeys(fileKey, hkdfSalt []byte) keys {
 }
 
 func headerMAC(k keys, macInput []byte) []byte {
+	if k.cnsa {
+		return mac384(k.header, macInput)
+	}
 	m := hmac.New(sha3.New256, k.header)
 	m.Write(macInput)
 	return m.Sum(nil)
@@ -382,7 +396,7 @@ func ReadHeader(r io.Reader, force bool) (*Header, error) {
 	if !versionRegex.Match(v) {
 		return nil, ErrNotV3
 	}
-	if string(v) != Version && string(v) != VersionExt {
+	if string(v) != Version && string(v) != VersionExt && string(v) != VersionCNSA {
 		return nil, fmt.Errorf("volume format %s needs a newer ZeeCrypt", v)
 	}
 	h.Version = string(v)
@@ -408,8 +422,12 @@ func ReadHeader(r io.Reader, force bool) (*Header, error) {
 		if x > 1 && !(i == 4 && x == 2 && h.Version == VersionExt) {
 			return nil, ErrHeaderDamaged
 		}
+		if h.Version == VersionCNSA && i == 0 && x != 0 {
+			return nil, ErrHeaderDamaged // Serpent isn't a CNSA 2.0 cipher
+		}
 	}
 	h.Flags = flagsFrom(f)
+	h.Flags.CNSA = h.Version == VersionCNSA
 	l, err := field(rs5, 15)
 	if err != nil {
 		return nil, err
@@ -426,6 +444,9 @@ func ReadHeader(r io.Reader, force bool) (*Header, error) {
 	block = block[:blockLen]
 	h.HKDFSalt, h.Stanzas, h.MAC, err = parseBlock(block)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkModeStanzas(h.Flags.CNSA, h.Stanzas); err != nil {
 		return nil, err
 	}
 	h.macInput = buildMACInput(h.Version, h.Comments, h.Flags, block[:blockLen-32])
@@ -464,6 +485,10 @@ func newChunkCipher(k keys, paranoid bool) *chunkCipher {
 
 // xor applies the keystream for chunk i (the same operation both ways)
 func (c *chunkCipher) xor(i uint64, dst, src []byte) {
+	if c.k.cnsa {
+		aesCTR(c.k.cipher, i, dst, src)
+		return
+	}
 	nonce := make([]byte, 24)
 	binary.BigEndian.PutUint64(nonce[16:], i)
 	if c.paranoid {
@@ -480,6 +505,14 @@ func (c *chunkCipher) xor(i uint64, dst, src []byte) {
 }
 
 func (c *chunkCipher) tag(i uint64, last bool, ciphertext []byte) []byte {
+	if c.k.cnsa {
+		var prefix [9]byte
+		binary.BigEndian.PutUint64(prefix[:8], i)
+		if last {
+			prefix[8] = 1
+		}
+		return mac384(c.k.chunkMAC, prefix[:], ciphertext)
+	}
 	var m hash.Hash
 	if c.paranoid {
 		m = hmac.New(sha3.New256, c.k.chunkMAC)
@@ -573,7 +606,17 @@ func Encrypt(w io.Writer, r io.Reader, recipients []Recipient, opts EncryptOptio
 	}
 	flags := opts.Flags
 	flags.Signed = opts.Signer != nil
-	flags.HybridSig = flags.Signed && opts.Signer.hybrid()
+	flags.HybridSig = flags.Signed && opts.Signer.hybrid() && !flags.CNSA
+	if flags.CNSA {
+		if flags.Paranoid {
+			return errCNSAParams
+		}
+		if flags.Signed && !opts.Signer.cnsa() {
+			return errors.New("CNSA 2.0 mode volumes are signed with ML-DSA-87")
+		}
+	} else if flags.Signed && opts.Signer.Key == nil {
+		return errors.New("this signer is for CNSA 2.0 mode only")
+	}
 	var ws io.WriteSeeker
 	var start int64
 	if flags.Signed {
@@ -597,14 +640,17 @@ func Encrypt(w io.Writer, r io.Reader, recipients []Recipient, opts EncryptOptio
 		}
 		stanzas = append(stanzas, s)
 	}
-	k := deriveKeys(fileKey, hkdfSalt)
+	if err := checkModeStanzas(flags.CNSA, stanzas); err != nil {
+		return errors.New("the recipients don't match the volume's mode (CNSA 2.0 or standard)")
+	}
+	k := deriveKeysFor(flags.CNSA, fileKey, hkdfSalt)
 	mac, err := writeHeader(w, formatVersion(flags, stanzas), opts.Comments, flags, hkdfSalt, stanzas, k)
 	if err != nil {
 		return err
 	}
 
 	cc := newChunkCipher(k, flags.Paranoid)
-	tags := newTagHasher()
+	tags := newTagHasher(flags.CNSA)
 	in := bufio.NewReaderSize(r, 64*1024)
 	plainSize := ChunkSize
 	if flags.ReedSolomon {
@@ -674,6 +720,9 @@ func Encrypt(w io.Writer, r io.Reader, recipients []Recipient, opts EncryptOptio
 // formatVersion is the lowest format version that can hold these features,
 // so volumes that only use v3.0.0 features stay readable by v3.0.0
 func formatVersion(flags Flags, stanzas []Stanza) string {
+	if flags.CNSA {
+		return VersionCNSA
+	}
 	if flags.HybridSig {
 		return VersionExt
 	}
@@ -751,7 +800,7 @@ func unlockKey(r io.Reader, ids []Identity, force bool) (*Header, []byte, keys, 
 		}
 		return h, nil, keys{}, ErrIncorrect
 	}
-	k := deriveKeys(fileKey, h.HKDFSalt)
+	k := deriveKeysFor(h.Flags.CNSA, fileKey, h.HKDFSalt)
 	if subtle.ConstantTimeCompare(headerMAC(k, h.macInput), h.MAC) != 1 {
 		if !force {
 			return h, nil, keys{}, ErrHeaderModified
@@ -775,7 +824,7 @@ func Decrypt(w io.Writer, r io.Reader, ids []Identity, opts DecryptOptions) (Res
 	}
 
 	cc := newChunkCipher(k, h.Flags.Paranoid)
-	tags := newTagHasher()
+	tags := newTagHasher(h.Flags.CNSA)
 	in := bufio.NewReaderSize(r, 64*1024)
 	full := storedChunkSize(h.Flags.ReedSolomon)
 	buf := make([]byte, full)

@@ -726,6 +726,7 @@ var levelInfos = []levelInfo{
 	{"Standard", "Recommended", "Safe for everyday files, even against well-funded attackers. Quick to lock and open.", 2},
 	{"Extra strong", "", "Two ciphers stacked and a slower password check. If one were broken, the other still protects you.", 3},
 	{"Maximum", "Future-proof", "Everything in Extra strong. Anyone you lock for must also use the newest methods (ML-KEM-1024 + FrodoKEM-640), so older Sharing IDs need an upgrade.", 4},
+	{"Government (CNSA 2.0)", "Algorithms only", "Uses only the algorithms in the US NSA's CNSA 2.0 list: AES-256, SHA-384, ML-KEM-1024 and ML-DSA-87. This is not a certified or approved product. Needs ZeeCrypt 4.2 or newer to open. Passwords use PBKDF2, which is easier to crack than the usual check, so use a long one. People you lock for need CNSA keys (Choose people, More). No security key and no hidden-file mode.", 3},
 }
 
 func strengthStep(n int) {
@@ -759,7 +760,8 @@ func strengthStep(n int) {
 		}
 		if clicked, _ := cardEndClickable(cs, "##level"+strconv.Itoa(i), uiLevel == i); clicked {
 			uiLevel = i
-			paranoid = i >= 1
+			paranoid = i == 1 || i == 2
+			cnsaMode = i == cnsaLevel
 		}
 	}
 	gap(2)
@@ -768,6 +770,9 @@ func strengthStep(n int) {
 
 // protectionRows lists what will protect the file being locked
 func protectionRows() [][2]string {
+	if cnsaMode {
+		return cnsaProtectionRows()
+	}
 	var rows [][2]string
 	rows = append(rows, [2]string{"Level", levelName(uiLevel)})
 	if paranoid {
@@ -854,6 +859,8 @@ func levelName(l int) string {
 		return "Extra strong"
 	case 2:
 		return "Maximum (Future-proof)"
+	case cnsaLevel:
+		return "Government (CNSA 2.0)"
 	}
 	return "Standard"
 }
@@ -865,6 +872,12 @@ func summaryBox() {
 	switch {
 	case password != "" && passwordStrength < 2:
 		label("Your password is weak. It is now the easiest thing to attack.", strengthColors[1])
+	case cnsaMode:
+		if msg := cnsaProblem(); msg != "" {
+			label(msg, strengthColors[1])
+		} else {
+			label("Uses the CNSA 2.0 algorithms only. Not a certified product.", strengthColors[4])
+		}
 	case uiLevel == 2:
 		label("Maximum. Everything in Extra strong, plus quantum-resistant methods required for everyone you lock for.", strengthColors[4])
 	case uiLevel == 1:
